@@ -1,4 +1,4 @@
-/* Dincharya — daily planner for shift workers.
+/* Dincharya v2 — daily planner for shift workers.
    Everything is stored on this device (localStorage). No server, no email.
    Login: username + password (PBKDF2-SHA256), optional face / fingerprint unlock (WebAuthn, verified locally). */
 'use strict';
@@ -25,6 +25,7 @@ const niceDate = k => { const d = fromKey(k); return `${DOWL[d.getDay()]} ${d.ge
 const b64 = buf => btoa(String.fromCharCode(...new Uint8Array(buf)));
 const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 const rand = n => crypto.getRandomValues(new Uint8Array(n));
+const buzz = ms => { try { navigator.vibrate && navigator.vibrate(ms); } catch {} };
 
 const ICON = {
   today: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
@@ -34,13 +35,14 @@ const ICON = {
   you: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>',
   check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"/></svg>',
   face: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/><path d="M9 9.5v1M15 9.5v1M12 9v4h-1M9 15.5c1.8 1.4 4.2 1.4 6 0"/></svg>',
+  bell: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 21h4"/></svg>',
 };
 const MOODS = [
   ['Rough', 'M8 16c2-2 6-2 8 0'], ['Low', 'M8.5 15.5c2-1 5-1 7 0'], ['Okay', 'M8.5 15h7'], ['Good', 'M8.5 14.5c2 1 5 1 7 0'], ['Great', 'M8 14c2 2.6 6 2.6 8 0'],
 ];
 const moodSvg = i => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9.5"/><circle cx="9" cy="10" r=".9" fill="currentColor"/><circle cx="15" cy="10" r=".9" fill="currentColor"/><path d="${MOODS[i][1]}"/></svg>`;
 
-const COLORS = ['#7C6BD6', '#3F74B0', '#4E8A62', '#D4699A', '#B98A5A', '#2A9D8F', '#F2A541', '#C8414B', '#5B6177'];
+const COLORS = ['#7C6BD6', '#3F74B0', '#4E8A62', '#D4699A', '#B98A5A', '#2A9D8F', '#F2A541', '#C8414B', '#E07A3F', '#5B6177'];
 const ACCENTS = ['#F2A541', '#7C6BD6', '#2A9D8F', '#D4699A', '#5AA9E6', '#C8414B'];
 const ANCHORS = {
   wake: 'Right after waking', preShift: 'Before work', postShift: 'After work', morning: 'Morning', afternoon: 'Afternoon',
@@ -58,28 +60,32 @@ const PROMPTS = [
 /* ================= storage ================= */
 const LS = {
   get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } },
-  set(k, v) { localStorage.setItem(k, JSON.stringify(v)); },
-  del(k) { localStorage.removeItem(k); },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { toast('Storage is full or blocked on this browser'); } },
+  del(k) { try { localStorage.removeItem(k); } catch {} },
 };
 const users = () => LS.get('dc:users', {});
 const saveUsers = u => LS.set('dc:users', u);
 let U = null;      // current username
 let D = null;      // current user's data
 const save = () => { if (U && D) LS.set('dc:data:' + U, D); };
+// ask the browser to keep our storage (helps stop iPhone / Chrome clearing it)
+try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch {}
 
 function defaults() {
   return {
-    v: 1,
+    v: 2,
     settings: {
-      sleepHours: 7.5, wake: '06:30', commute: 20, ready: 20, theme: 'auto', accent: '#F2A541', lockMins: 10,
-      waterGoal: 8, avoidNight: true,
+      sleepHours: 7.5, wake: '06:30', commute: 20, ready: 20, theme: 'auto', accent: '#F2A541', lockMins: 0,
+      waterGoal: 8, avoidNight: true, faceOnOpen: true,
+      remindOn: true, remindSound: 'bell', remindLead: 0, remindShift: true,
+      jobs: [{ id: 'work', name: 'Work', color: '#C8414B' }],
       presets: [
-        { id: 'early', name: 'Early', start: '06:00', end: '14:30' },
-        { id: 'day', name: 'Day', start: '09:00', end: '17:30' },
-        { id: 'late', name: 'Late', start: '14:00', end: '22:30' },
-        { id: 'night', name: 'Night', start: '22:00', end: '06:30' },
+        { id: 'early', name: 'Early', job: 'work', start: '06:00', end: '14:30' },
+        { id: 'day', name: 'Day', job: 'work', start: '09:00', end: '17:30' },
+        { id: 'late', name: 'Late', job: 'work', start: '14:00', end: '22:30' },
+        { id: 'night', name: 'Night', job: 'work', start: '22:00', end: '06:30' },
       ],
-      pattern: { 0: null, 1: null, 2: null, 3: null, 4: null, 5: null, 6: null },
+      pattern: { 0: [], 1: [], 2: [], 3: [], 4: [], 5: [], 6: [] },
     },
     cats: [
       { id: 'med-am', name: 'Morning meditation', icon: '🧘', color: '#7C6BD6', mins: 10, anchor: 'wake', prio: 3, kind: 'meditation', days: [0, 1, 2, 3, 4, 5, 6], on: true, split: false },
@@ -90,12 +96,23 @@ function defaults() {
       { id: 'journal', name: 'Journal', icon: '✍️', color: '#D4699A', mins: 10, anchor: 'bed', prio: 2, kind: 'journal', days: [0, 1, 2, 3, 4, 5, 6], on: true, split: false },
       { id: 'med-pm', name: 'Wind-down breathing', icon: '🌙', color: '#7C6BD6', mins: 5, anchor: 'bed', prio: 1, kind: 'meditation', days: [0, 1, 2, 3, 4, 5, 6], on: true, split: false },
     ],
-    overrides: {}, done: {}, skip: {},
+    overrides: {}, done: {}, skip: {}, moves: {}, extras: {},
     med: [], study: { subjects: [{ id: 's1', name: 'My unit', color: '#3F74B0' }], log: [] },
     meals: { plan: {}, water: {} },
     journal: {}, books: [], readLog: [], people: [],
     onboarded: false,
   };
+}
+function migrate(d) { // upgrade data saved by version 1
+  const base = defaults();
+  d = Object.assign(base, d); d.settings = Object.assign(defaults().settings, d.settings);
+  const s = d.settings;
+  if (!s.jobs || !s.jobs.length) s.jobs = [{ id: 'work', name: 'Work', color: '#C8414B' }];
+  s.presets.forEach(p => { if (!p.job) p.job = s.jobs[0].id; });
+  for (let i = 0; i < 7; i++) { const v = s.pattern[i]; s.pattern[i] = Array.isArray(v) ? v : v ? [v] : []; }
+  for (const k in d.overrides) { const o = d.overrides[k]; if (o && !o.off && !o.shifts) d.overrides[k] = { shifts: [{ job: s.jobs[0].id, name: o.name || 'Shift', start: o.start, end: o.end }] }; }
+  d.moves = d.moves || {}; d.extras = d.extras || {}; d.v = 2;
+  return d;
 }
 
 /* ================= crypto: password ================= */
@@ -153,17 +170,23 @@ async function bioVerify(info) {
   return true;
 }
 
-/* ================= session & auto-lock ================= */
+/* ================= session, remember-me & auto-lock ================= */
 let lastActive = Date.now();
-function startSession(name) {
-  U = name; D = Object.assign(defaults(), LS.get('dc:data:' + name, {}));
-  D.settings = Object.assign(defaults().settings, D.settings);
+const REMEMBER_DAYS = 30;
+function startSession(name, remember) {
+  U = name; D = migrate(LS.get('dc:data:' + name, {}));
+  save();
   sessionStorage.setItem('dc:session', JSON.stringify({ u: name, t: Date.now() }));
+  if (remember) LS.set('dc:remember', { u: name, until: Date.now() + REMEMBER_DAYS * 864e5 });
+  LS.set('dc:last', name);
   lastActive = Date.now(); applyTheme();
 }
-function lock() { sessionStorage.removeItem('dc:session'); const n = U; U = null; D = null; stopTimers(); renderAuth(n); }
-['pointerdown', 'keydown', 'touchstart'].forEach(e => addEventListener(e, () => { lastActive = Date.now(); const s = sessionStorage.getItem('dc:session'); if (s && U) sessionStorage.setItem('dc:session', JSON.stringify({ u: U, t: Date.now() })); }, { passive: true }));
-setInterval(() => { if (U && D && D.settings.lockMins > 0 && Date.now() - lastActive > D.settings.lockMins * 60000 && !timer.running) lock(); }, 15000);
+function lock(signOut) {
+  if (signOut) LS.del('dc:remember');
+  sessionStorage.removeItem('dc:session'); const n = U; U = null; D = null; stopTimers(); renderAuth(n, { noAuto: true });
+}
+['pointerdown', 'keydown', 'touchstart'].forEach(e => addEventListener(e, () => { lastActive = Date.now(); if (U) sessionStorage.setItem('dc:session', JSON.stringify({ u: U, t: Date.now() })); }, { passive: true }));
+setInterval(() => { if (U && D && D.settings.lockMins > 0 && Date.now() - lastActive > D.settings.lockMins * 60000 && !timer.running) lock(false); }, 15000);
 
 /* ================= theme ================= */
 function applyTheme() {
@@ -171,34 +194,118 @@ function applyTheme() {
   let t = s.theme; if (t === 'auto') { const h = new Date().getHours(); t = (h >= 19 || h < 6) ? 'dark' : 'light'; }
   document.documentElement.dataset.theme = t;
   document.documentElement.style.setProperty('--accent', s.accent || '#F2A541');
-  $('meta[name=theme-color]').content = t === 'dark' ? '#1B1E3A' : '#EEF0F6';
+  $('meta[name=theme-color]').content = t === 'dark' ? '#1B1E3A' : '#E9ECF5';
+}
+
+/* ================= sound ================= */
+let audioCtx;
+const ac = () => (audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)());
+function tick() { // short mechanical click for the clock dial
+  try { const c = ac(), t = c.currentTime, o = c.createOscillator(), g = c.createGain(); o.type = 'square'; o.frequency.setValueAtTime(2200, t); o.frequency.exponentialRampToValueAtTime(900, t + 0.02);
+    g.gain.setValueAtTime(0.08, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.03); o.connect(g).connect(c.destination); o.start(t); o.stop(t + 0.04); } catch {}
+  buzz(6);
+}
+function bell() {
+  try { const c = ac(), t = c.currentTime;
+    [528, 792].forEach((f, i) => { const o = c.createOscillator(), g = c.createGain(); o.frequency.value = f; o.type = 'sine'; g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.25 / (i + 1), t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + 3.5); o.connect(g).connect(c.destination); o.start(t); o.stop(t + 3.6); });
+  } catch {}
+}
+function chime() {
+  try { const c = ac(), t = c.currentTime;
+    [660, 880, 1320].forEach((f, i) => { const o = c.createOscillator(), g = c.createGain(), s = t + i * 0.18; o.frequency.value = f; o.type = 'triangle'; g.gain.setValueAtTime(0.0001, s); g.gain.exponentialRampToValueAtTime(0.2, s + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, s + 1.2); o.connect(g).connect(c.destination); o.start(s); o.stop(s + 1.3); });
+  } catch {}
+}
+function tickTock() { for (let i = 0; i < 8; i++) setTimeout(tick, i * 380); }
+const SOUNDS = { bell: ['Bell', bell], chime: ['Chime', chime], tick: ['Ticking clock', tickTock] };
+const playSound = name => (SOUNDS[name] || SOUNDS.bell)[1]();
+
+/* ================= clock dial time picker (with ticking) ================= */
+function pickTime(hm, title = 'Pick a time') {
+  return new Promise(resolve => {
+    let h = Math.floor(toMin(hm) / 60), m = toMin(hm) % 60, mode = 'h';
+    const draw = el => {
+      const pm = h >= 12, h12 = h % 12 || 12;
+      const nums = mode === 'h' ? [12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11] : [0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55];
+      const val = mode === 'h' ? h % 12 : m / 5;
+      const ang = val / 12 * 2 * Math.PI - Math.PI / 2, R = 96;
+      el.querySelector('.clock-face').innerHTML = `<svg viewBox="-130 -130 260 260" class="clock-svg" role="slider" aria-label="${mode === 'h' ? 'Hour' : 'Minute'}" aria-valuenow="${mode === 'h' ? h12 : m}" tabindex="0">
+        <defs><radialGradient id="cf" cx="50%" cy="35%"><stop offset="0" stop-color="var(--face-hi)"/><stop offset="1" stop-color="var(--face-lo)"/></radialGradient></defs>
+        <circle r="124" fill="var(--bezel)"/><circle r="116" fill="url(#cf)"/>
+        ${Array.from({ length: 60 }, (_, i) => { const a = i / 60 * 2 * Math.PI; const r1 = i % 5 ? 110 : 106; return `<line x1="${(Math.sin(a) * r1).toFixed(1)}" y1="${(-Math.cos(a) * r1).toFixed(1)}" x2="${(Math.sin(a) * 114).toFixed(1)}" y2="${(-Math.cos(a) * 114).toFixed(1)}" stroke="var(--muted)" stroke-width="${i % 5 ? .8 : 1.6}" opacity=".6"/>`; }).join('')}
+        <line x1="0" y1="0" x2="${(Math.cos(ang) * R).toFixed(1)}" y2="${(Math.sin(ang) * R).toFixed(1)}" stroke="var(--accent)" stroke-width="4" stroke-linecap="round"/>
+        <circle cx="${(Math.cos(ang) * R).toFixed(1)}" cy="${(Math.sin(ang) * R).toFixed(1)}" r="19" fill="var(--accent)" filter="drop-shadow(0 3px 3px rgba(0,0,0,.35))"/>
+        <circle r="6" fill="var(--accent)"/>
+        ${nums.map((n, i) => { const a = i / 12 * 2 * Math.PI - Math.PI / 2; const on = i === Math.round(val) % 12; return `<text x="${(Math.cos(a) * R).toFixed(1)}" y="${(Math.sin(a) * R + 6).toFixed(1)}" text-anchor="middle" font-size="16" font-weight="700" fill="${on ? '#1B1E3A' : 'var(--text)'}" font-family="var(--body)" pointer-events="none">${mode === 'm' ? pad(n) : n}</text>`; }).join('')}
+      </svg>`;
+      el.querySelector('#tpH').textContent = h12; el.querySelector('#tpM').textContent = pad(m);
+      el.querySelector('#tpH').setAttribute('aria-pressed', mode === 'h'); el.querySelector('#tpM').setAttribute('aria-pressed', mode === 'm');
+      el.querySelector('#tpAm').setAttribute('aria-pressed', !pm); el.querySelector('#tpPm').setAttribute('aria-pressed', pm);
+      const svg = el.querySelector('.clock-svg'); let dragging = false;
+      const setFrom = e => {
+        const r = svg.getBoundingClientRect(), x = e.clientX - r.left - r.width / 2, y = e.clientY - r.top - r.height / 2;
+        let a = Math.atan2(x, -y); if (a < 0) a += 2 * Math.PI; const step = Math.round(a / (2 * Math.PI) * 12) % 12;
+        if (mode === 'h') { const nh = step + (h >= 12 ? 12 : 0); if (nh !== h) { h = nh; tick(); draw(el); } }
+        else { const fine = Math.round(a / (2 * Math.PI) * 60) % 60, nm = Math.round(fine / 5) * 5 % 60; if (nm !== m) { m = nm; tick(); draw(el); } }
+      };
+      svg.onpointerdown = e => { dragging = true; svg.setPointerCapture(e.pointerId); setFrom(e); };
+      svg.onpointermove = e => { if (dragging) setFrom(e); };
+      svg.onpointerup = () => { dragging = false; if (mode === 'h') { mode = 'm'; setTimeout(() => draw(el), 150); } };
+      svg.onkeydown = e => { const d = e.key === 'ArrowUp' || e.key === 'ArrowRight' ? 1 : e.key === 'ArrowDown' || e.key === 'ArrowLeft' ? -1 : 0; if (!d) return; e.preventDefault();
+        if (mode === 'h') h = (h + d + 24) % 24; else m = (m + d * 5 + 60) % 60; tick(); draw(el); el.querySelector('.clock-svg').focus(); };
+    };
+    let done = false, me = null; const finish = v => { if (done) return; done = true; me && me.isConnected && closeOne(me); resolve(v); };
+    me = sheet(`<div class="stack tp"><h2>${esc(title)}</h2>
+      <div class="tp-read"><button class="tp-seg" id="tpH"></button><span>:</span><button class="tp-seg" id="tpM"></button>
+        <div class="tp-ampm"><button id="tpAm">am</button><button id="tpPm">pm</button></div></div>
+      <div class="clock-face"></div>
+      <div class="grid2"><button class="btn ghost" id="tpX">Cancel</button><button class="btn accent" id="tpOk">Set time</button></div></div>`, el => {
+      el.querySelector('#tpH').onclick = () => { mode = 'h'; draw(el); };
+      el.querySelector('#tpM').onclick = () => { mode = 'm'; draw(el); };
+      el.querySelector('#tpAm').onclick = () => { if (h >= 12) { h -= 12; tick(); draw(el); } };
+      el.querySelector('#tpPm').onclick = () => { if (h < 12) { h += 12; tick(); draw(el); } };
+      el.querySelector('#tpX').onclick = () => finish(null);
+      el.querySelector('#tpOk').onclick = () => { buzz(15); finish(pad(h) + ':' + pad(m)); };
+      draw(el);
+    }, () => finish(null), true);
+  });
+}
+const timeBtn = (id, hm, attrs = '') => `<button type="button" class="timebtn" id="${id}" data-time="${hm}" ${attrs}>${fmt(toMin(hm))}</button>`;
+const timeBtnA = (attrs, hm, label = '') => `<button type="button" class="timebtn" data-time="${hm}" ${attrs}>${fmt(toMin(hm))}</button>`;
+function bindTimeBtns(root) {
+  $$('.timebtn', root).forEach(b => b.onclick = async () => {
+    const v = await pickTime(b.dataset.time, b.getAttribute('aria-label') || 'Pick a time');
+    if (v) { b.dataset.time = v; b.textContent = fmt(toMin(v)); b.dispatchEvent(new Event('change', { bubbles: true })); }
+  });
+}
+
+/* ================= jobs & shifts ================= */
+const jobOf = id => D.settings.jobs.find(j => j.id === id) || D.settings.jobs[0] || { id: 'work', name: 'Work', color: '#C8414B' };
+function shiftsFor(k) {
+  const o = D.overrides[k]; let raw;
+  if (o) raw = o.off ? [] : (o.shifts || []);
+  else raw = (D.settings.pattern[fromKey(k).getDay()] || []).map(pid => D.settings.presets.find(x => x.id === pid)).filter(Boolean).map(p => ({ job: p.job, name: p.name, start: p.start, end: p.end }));
+  const out = raw.map(r => { const j = jobOf(r.job); let s = toMin(r.start), e = toMin(r.end); if (e <= s) e += 1440; return { job: j.id, jobName: j.name, color: j.color, name: r.name, start: s, end: e }; });
+  return out.sort((a, b) => a.start - b.start);
 }
 
 /* ================= scheduler =================
-   Builds a day around sleep and the work shift, then places routines by anchor and priority.
+   Builds a day around sleep and the work shifts, then places routines by anchor and priority.
    Times are minutes from midnight of the given date (may go past 1440 into the next day). */
-function shiftFor(k) {
-  const o = D.overrides[k];
-  if (o) return o.off ? null : { name: o.name || 'Shift', start: toMin(o.start), end: toMin(o.end) };
-  const pid = D.settings.pattern[fromKey(k).getDay()];
-  const p = pid && D.settings.presets.find(x => x.id === pid);
-  return p ? { name: p.name, start: toMin(p.start), end: toMin(p.end), pid } : null;
-}
 function bedMins(k) { const dow = fromKey(k).getDay(); return D.cats.filter(c => c.on && c.anchor === 'bed' && c.days.includes(dow)).reduce((a, c) => a + c.mins, 0) + 10; }
 function baseWindow(k) { // the day on its own, ignoring neighbouring days
   const s = D.settings, sleep = s.sleepHours * 60, awake = 1440 - sleep, commute = +s.commute || 0, ready = +s.ready || 0;
-  let sh = shiftFor(k), kind = 'off', W = toMin(s.wake), B;
-  if (sh && sh.end <= sh.start) sh.end += 1440;
-  if (sh && sh.end - 1440 > 4 * 60) { kind = 'night'; B = sh.end + commute + Math.min(bedMins(k), 40); W = B - awake; return { W, B, sh, kind }; }
+  const shifts = shiftsFor(k); let kind = 'off', W = toMin(s.wake), B;
+  const sh = shifts.length ? { start: shifts[0].start, end: Math.max(...shifts.map(x => x.end)) } : null;
+  if (sh && sh.end - 1440 > 4 * 60) { kind = 'night'; B = sh.end + commute + Math.min(bedMins(k), 40); W = B - awake; return { W, B, sh, shifts, kind }; }
   if (sh) {
-    kind = sh.start < 9 * 60 ? 'early' : sh.end > 20 * 60 ? 'late' : 'day';
+    kind = shifts.length > 1 ? 'multi' : sh.start < 9 * 60 ? 'early' : sh.end > 20 * 60 ? 'late' : 'day';
     const leave = sh.start - commute - ready - 40;            // 40 min for morning routine + breakfast
     if (leave < W) W = leave;
     const need = sh.end + commute + bedMins(k);                // room to unwind after a late finish
     if (need > W + awake) W = Math.min(need - awake, sh.start - commute - ready - 120); // sleep in a little
   }
   B = Math.max(W + awake, sh ? sh.end + commute + 30 : 0);
-  return { W, B, sh, kind };
+  return { W, B, sh, shifts, kind };
 }
 function dayWindow(k) {
   const s = D.settings, sleep = s.sleepHours * 60;
@@ -215,12 +322,11 @@ function dayWindow(k) {
   return w;
 }
 const CLOCKWIN = { morning: [300, 720], afternoon: [720, 1020], evening: [1020, 1320] };
-function mealName(t) { const c = ((t % 1440) + 1440) % 1440; if (c >= 270 && c < 630) return 'Breakfast'; if (c >= 630 && c < 930) return 'Lunch'; if (c >= 930 && c < 1290) return 'Dinner'; return 'Light snack'; }
 const isNightClock = t => { const c = ((t % 1440) + 1440) % 1440; return c < 360; };
 
 function buildDay(k) {
-  const s = D.settings, { W, B, sh, kind } = dayWindow(k), commute = +s.commute || 0, ready = +s.ready || 0;
-  const dow = fromKey(k).getDay(), skip = D.skip[k] || {};
+  const s = D.settings, { W, B, sh, shifts, kind } = dayWindow(k), commute = +s.commute || 0, ready = +s.ready || 0;
+  const dow = fromKey(k).getDay(), skip = D.skip[k] || {}, moves = D.moves[k] || {};
   const blocks = [], unplaced = [], notes = [];
   let free = [[W, B]];
   const occupy = (a, b) => { const nf = []; for (const [x, y] of free) { if (b <= x || a >= y) nf.push([x, y]); else { if (a > x) nf.push([x, a]); if (b < y) nf.push([b, y]); } } free = nf; };
@@ -236,22 +342,39 @@ function buildDay(k) {
   };
   const clockRange = (name) => { const [a, b] = CLOCKWIN[name]; for (const off of [0, 1440, -1440]) { const lo = Math.max(a + off, W), hi = Math.min(b + off, B); if (hi - lo >= 15) return [lo, hi]; } return null; };
 
-  if (sh) {
-    if (ready) add({ key: 'ready', name: 'Get ready', icon: '👟', color: '#5B6177', start: sh.start - commute - ready, end: sh.start - commute, fixed: true });
-    if (commute) add({ key: 'go', name: 'Travel to work', icon: '🚗', color: '#5B6177', start: sh.start - commute, end: sh.start, fixed: true });
-    add({ key: 'shift', name: sh.name + ' shift', icon: '💼', color: '#C8414B', start: sh.start, end: sh.end, fixed: true, work: true });
-    if (commute) add({ key: 'back', name: 'Travel home', icon: '🚗', color: '#5B6177', start: sh.end, end: sh.end + commute, fixed: true });
-  }
+  // work: get ready, travel, each shift, travel between jobs, travel home
+  shifts.forEach((x, i) => {
+    const prev = shifts[i - 1];
+    if (i === 0) {
+      if (ready) add({ key: 'ready', name: 'Get ready', icon: '👟', color: '#5B6177', start: x.start - commute - ready, end: x.start - commute, fixed: true, work: true });
+      if (commute) add({ key: 'go0', name: `Travel to ${x.jobName}`, icon: '🚗', color: '#5B6177', start: x.start - commute, end: x.start, fixed: true, work: true });
+    } else if (commute) {
+      const st = Math.max(prev.end, x.start - commute);
+      if (x.start > st) add({ key: 'go' + i, name: `Travel to ${x.jobName}`, icon: '🚗', color: '#5B6177', start: st, end: x.start, fixed: true, work: true });
+    }
+    add({ key: 'shift' + i, name: `${x.jobName} · ${x.name}`, icon: '💼', color: x.color, start: x.start, end: x.end, fixed: true, work: true, shift: true });
+    if (i === shifts.length - 1 && commute) add({ key: 'back', name: 'Travel home', icon: '🚗', color: '#5B6177', start: x.end, end: x.end + commute, fixed: true, work: true });
+  });
+  // one-off tasks the person added for this day
+  for (const x of (D.extras[k] || [])) { const st = toMin(x.start) + (toMin(x.start) < W - 60 ? 1440 : 0); add({ key: 'x:' + x.id, extra: x.id, kind: 'extra', name: x.name, icon: x.icon || '📌', color: x.color || '#E07A3F', start: st, end: st + x.mins }); }
+
   const cats = D.cats.filter(c => c.on && c.days.includes(dow));
   const mk = (c, start, len, i = 0, extra = {}) => ({ key: c.id + (i ? '#' + i : ''), cat: c.id, kind: c.kind, name: c.name, icon: c.icon, color: c.color, start, end: start + len, skipped: !!skip[c.id + (i ? '#' + i : '')], ...extra });
+  // blocks the person moved by hand come first
+  const pinned = new Set();
+  for (const key in moves) {
+    const [cid, idx] = key.split('#'), c = cats.find(x => x.id === cid); if (!c) continue;
+    const mv = moves[key], st = toMin(mv.start) + (toMin(mv.start) < W - 60 ? 1440 : 0);
+    add(mk(c, st, mv.len, idx ? +idx : 0, { moved: true, ...(mv.name ? { name: mv.name } : {}), ...(c.kind === 'diet' ? { meal: +idx } : {}) }));
+    pinned.add(key);
+  }
 
   // 1. right after waking (in list order)
   let cur = W;
-  for (const c of cats.filter(c => c.anchor === 'wake')) { const p = place(c.mins, cur, W, W + 240); if (p == null) { unplaced.push(c); continue; } add(mk(c, p, c.mins)); cur = p + c.mins; }
+  for (const c of cats.filter(c => c.anchor === 'wake')) { if (pinned.has(c.id)) continue; const p = place(c.mins, cur, W, W + 240); if (p == null) { unplaced.push(c); continue; } add(mk(c, p, c.mins)); cur = p + c.mins; }
   // 2. before bed (list order ends at bedtime)
-  const bedCats = cats.filter(c => c.anchor === 'bed');
   let bcur = B;
-  for (const c of [...bedCats].reverse()) { const p = place(c.mins, bcur - c.mins, B - 300, B); if (p == null) { unplaced.push(c); continue; } add(mk(c, p, c.mins)); bcur = p; }
+  for (const c of cats.filter(c => c.anchor === 'bed').reverse()) { if (pinned.has(c.id)) continue; const p = place(c.mins, bcur - c.mins, B - 300, B); if (p == null) { unplaced.push(c); continue; } add(mk(c, p, c.mins)); bcur = p; }
   // 3. meals
   const diet = cats.find(c => c.kind === 'diet');
   if (diet) {
@@ -259,12 +382,14 @@ function buildDay(k) {
     const targets = [W + 50, Math.round(W + awakeLen * 0.42), B - 180];
     const names = kind === 'night' ? ['First meal', 'Main meal', 'Snack'] : ['Breakfast', 'Lunch', 'Dinner'];
     targets.forEach((t, i) => {
+      if (pinned.has('diet#' + (i + 1))) return;
       let name = names[i];
-      if (sh && t > sh.start && t < sh.end) {            // meal falls inside a shift -> eat on break
-        const bt = Math.round(Math.min(Math.max(t, sh.start + 150), sh.end - 60));
+      const inShift = shifts.find(x => t > x.start && t < x.end);
+      if (inShift) {                                     // meal falls inside a shift -> eat on break
+        const bt = Math.round(Math.min(Math.max(t, inShift.start + Math.min(150, (inShift.end - inShift.start) / 2)), inShift.end - 45));
         const light = s.avoidNight && isNightClock(bt);
         name = (light ? 'Light snack' : name) + ' (on break)';
-        blocks.push(mk(diet, bt, light ? 15 : len, i + 1, { name, inside: true, meal: i + 1 }));
+        blocks.push(mk(diet, bt, light ? 15 : Math.min(len, 30), i + 1, { name, inside: true, meal: i + 1 }));
         if (light) notes.push('Night shift: keep food light between midnight and 6 am, and have your main meal before the shift.');
         return;
       }
@@ -278,6 +403,7 @@ function buildDay(k) {
   }
   // 4. around work
   for (const c of cats.filter(c => c.anchor === 'preShift' || c.anchor === 'postShift')) {
+    if (pinned.has(c.id)) continue;
     if (!sh) { const p = place(c.mins, W + (B - W) / 2); if (p == null) unplaced.push(c); else add(mk(c, p, c.mins)); continue; }
     const p = c.anchor === 'preShift' ? place(c.mins, sh.start - commute - ready - c.mins, sh.start - 300, sh.start) : place(c.mins, sh.end + commute + 30, sh.end, sh.end + 360);
     const q = p ?? place(c.mins, W + (B - W) / 2);
@@ -290,6 +416,7 @@ function buildDay(k) {
     const range = c.anchor === 'any' ? [W, B] : (clockRange(c.anchor) || [W, B]);
     let placedAll = true, lastEnd = range[0];
     parts.forEach((len, i) => {
+      const key = parts.length > 1 ? c.id + '#' + (i + 1) : c.id; if (pinned.has(key)) return;
       let p = place(len, i ? lastEnd + 30 : range[0] + (c.anchor === 'any' ? (sh && sh.start - W > 180 ? 30 : (sh ? sh.end + commute + 60 - W : 90)) : 0), range[0], range[1]);
       if (p == null) p = place(len, lastEnd);
       if (p == null) { placedAll = false; return; }
@@ -301,23 +428,86 @@ function buildDay(k) {
   for (const [a, b] of free) if (b - a >= 25) blocks.push({ key: 'free' + a, name: 'Free time', icon: '·', color: 'var(--hair)', start: a, end: b, free: true });
   blocks.sort((a, b) => a.start - b.start || (a.inside ? 1 : -1));
   if (kind === 'night') notes.unshift('Night shift day: you sleep after the shift, so your day starts in the afternoon.');
-  if (unplaced.length) notes.push(`Not enough free time for: ${[...new Set(unplaced.map(u => u.name))].join(', ')}. Shorten them in You → Routine, or they will wait for an off day.`);
-  return { W, B, sh, kind, blocks, notes };
+  if (kind === 'multi') notes.unshift(`${shifts.length} jobs today. Travel between them is planned in.`);
+  for (let i = 1; i < shifts.length; i++) if (shifts[i].start < shifts[i - 1].end) notes.unshift(`${shifts[i - 1].jobName} and ${shifts[i].jobName} shifts overlap. Check the times with Change.`);
+  for (const b of blocks) if ((b.moved || b.extra) && !b.skipped && shifts.some(x => b.start < x.end && b.end > x.start)) notes.push(`${b.name} is set during a shift.`);
+  if (unplaced.length) notes.push(`Not enough free time for: ${[...new Set(unplaced.map(u => u.name))].join(', ')}. Shorten them, or move something with Edit plan.`);
+  return { W, B, sh, shifts, kind, blocks, notes };
+}
+
+/* ================= reminders ================= */
+const fired = new Set();
+function reminderCheck() {
+  if (!U || !D || !D.settings.remindOn) return;
+  const k = todayKey(), n = nowMin(), lead = +D.settings.remindLead || 0;
+  for (const kk of [addDays(k, -1), k]) {
+    const off = kk === k ? 0 : -1440, plan = buildDay(kk);
+    for (const b of plan.blocks) {
+      if (b.free || b.skipped || b.inside || (b.fixed && !(b.shift || b.key === 'ready') ) || (b.shift && !D.settings.remindShift)) continue;
+      const at = b.start + off - lead, id = kk + b.key;
+      if (n >= at && n < at + 1.5 && !fired.has(id)) { fired.add(id); notify(b, lead); }
+    }
+  }
+}
+async function notify(b, lead) {
+  playSound(D.settings.remindSound); buzz([120, 80, 120]);
+  const title = `${b.icon} ${b.name}`, body = lead ? `Starts in ${lead} min (${fmt(b.start)})` : `Now · ${dur(b.end - b.start)}`;
+  banner(title, body);
+  try {
+    if ('Notification' in window && Notification.permission === 'granted') {
+      const reg = navigator.serviceWorker && await navigator.serviceWorker.getRegistration();
+      if (reg && reg.showNotification) reg.showNotification(title, { body, icon: 'icon.svg', tag: b.key, vibrate: [120, 80, 120] });
+      else new Notification(title, { body, icon: 'icon.svg', tag: b.key });
+    }
+  } catch {}
+}
+function banner(title, body) {
+  $$('.banner').forEach(x => x.remove());
+  const el = document.createElement('div'); el.className = 'banner'; el.setAttribute('role', 'alert');
+  el.innerHTML = `<span class="bn-ico">${ICON.bell}</span><div><b>${esc(title)}</b><div class="small">${esc(body)}</div></div><button aria-label="Dismiss">✕</button>`;
+  el.querySelector('button').onclick = () => el.remove(); document.body.appendChild(el); setTimeout(() => el.remove(), 15000);
+}
+setInterval(reminderCheck, 20000);
+function icsFor(days) { // calendar file with an alert on each block, so the phone reminds you even when the app is closed
+  const lead = +D.settings.remindLead || 0, stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
+  const dt = (k, m) => { const d = fromKey(k); d.setMinutes(Math.round(m)); return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}T${pad(d.getHours())}${pad(d.getMinutes())}00`; };
+  const escI = t => String(t).replace(/[\\;,]/g, m => '\\' + m).replace(/\n/g, '\\n');
+  const L = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Dincharya//Planner//EN', 'CALSCALE:GREGORIAN', 'X-WR-CALNAME:Dincharya'];
+  for (const k of days) {
+    const p = buildDay(k);
+    for (const b of p.blocks) {
+      if (b.free || b.skipped || (b.fixed && !b.shift)) continue;
+      L.push('BEGIN:VEVENT', `UID:${k}-${b.key.replace(/[^\w-]/g, '_')}@dincharya`, `DTSTAMP:${stamp}`, `DTSTART:${dt(k, b.start)}`, `DTEND:${dt(k, b.end)}`, `SUMMARY:${escI(b.name)}`,
+        'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${escI(b.name)}`, `TRIGGER:-PT${lead}M`, 'END:VALARM', 'END:VEVENT');
+    }
+  }
+  L.push('END:VCALENDAR'); return L.join('\r\n');
+}
+function downloadIcs() {
+  const days = Array.from({ length: 7 }, (_, i) => addDays(todayKey(), i));
+  const blob = new Blob([icsFor(days)], { type: 'text/calendar' }), a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = `dincharya-${todayKey()}.ics`; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  toast('Calendar file ready. Open it to add your week with alerts.');
 }
 
 /* ================= rendering shell ================= */
-let tab = 'today', youTab = 'meals', focusMode = 'meditate', viewDay = null, weekStart = null, jDay = null;
+let tab = 'today', youTab = 'routine', focusMode = 'meditate', viewDay = null, weekStart = null, jDay = null, editMode = false;
 const app = () => $('#app');
-function toast(msg) { const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg; document.body.appendChild(t); setTimeout(() => t.remove(), 2200); }
-function sheet(html, onMount) {
-  closeSheet();
-  const s = document.createElement('div'); s.className = 'scrim'; s.innerHTML = `<div class="sheet" role="dialog" aria-modal="true"><div class="grab"></div>${html}</div>`;
-  s.addEventListener('click', e => { if (e.target === s) closeSheet(); });
+function toast(msg) { const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg; document.body.appendChild(t); setTimeout(() => t.remove(), 2400); }
+function sheet(html, onMount, onClose, stack) {
+  if (!stack) closeSheet();
+  const s = document.createElement('div'); s.className = 'scrim' + (stack ? ' top' : ''); s.innerHTML = `<div class="sheet" role="dialog" aria-modal="true"><div class="grab"></div>${html}</div>`;
+  s._onClose = onClose;
+  s.addEventListener('click', e => { if (e.target === s) closeOne(s); });
   document.body.appendChild(s); onMount && onMount(s.firstElementChild);
-  const f = s.querySelector('input,button:not(.grab),select,textarea'); f && f.focus({ preventScroll: true });
+  bindTimeBtns(s);
+  if (!stack) { const f = s.querySelector('input:not([type=checkbox]):not([type=color]),textarea'); f && f.focus({ preventScroll: true }); }
+  return s;
 }
-const closeSheet = () => $$('.scrim').forEach(x => x.remove());
-addEventListener('keydown', e => { if (e.key === 'Escape') closeSheet(); });
+const closeOne = s => { const c = s._onClose; s._onClose = null; s.remove(); c && c(); };
+const closeSheet = () => $$('.scrim').forEach(closeOne);
+addEventListener('keydown', e => { if (e.key === 'Escape') { const all = $$('.scrim'); all.length && closeOne(all[all.length - 1]); } });
 
 function render() {
   if (!U) return renderAuth();
@@ -326,28 +516,40 @@ function render() {
   const tabs = [['today', 'Today'], ['week', 'Shifts'], ['focus', 'Focus'], ['journal', 'Journal'], ['you', 'You']];
   app().innerHTML = `<main class="shell" id="main"></main>
   <nav class="tabs" aria-label="Main">${tabs.map(([id, l]) => `<button data-tab="${id}" ${tab === id ? 'aria-current="page"' : ''}>${ICON[id]}<span>${l}</span></button>`).join('')}</nav>`;
-  $$('nav.tabs button').forEach(b => b.onclick = () => { tab = b.dataset.tab; render(); scrollTo(0, 0); });
+  $$('nav.tabs button').forEach(b => b.onclick = () => { if (tab !== b.dataset.tab) buzz(8); tab = b.dataset.tab; render(); scrollTo(0, 0); });
   ({ today: renderToday, week: renderWeek, focus: renderFocus, journal: renderJournal, you: renderYou })[tab]();
+  bindTimeBtns($('#main'));
 }
 const avatarColor = n => COLORS[[...n].reduce((a, c) => a + c.charCodeAt(0), 0) % COLORS.length];
-function topbar(title, sub) {
+function topbar(title, sub, extra = '') {
   return `<header class="topbar"><div><div class="date">${esc(sub)}</div><h1>${esc(title)}</h1></div>
-  <button class="avatar" style="background:${avatarColor(U)}" data-act="lock" aria-label="Lock app">${esc(U[0].toUpperCase())}</button></header>`;
+  <div class="row">${extra}<button class="avatar" style="--av:${avatarColor(U)}" data-act="lock" aria-label="Lock app">${esc(U[0].toUpperCase())}</button></div></header>`;
 }
-function bindLock(root) { $$('[data-act=lock]', root).forEach(b => b.onclick = lock); }
+function bindLock(root) { $$('[data-act=lock]', root).forEach(b => b.onclick = () => lock(false)); }
 
 /* ================= AUTH ================= */
 function sunriseSvg() {
   return `<svg class="sunrise" viewBox="0 0 400 86" aria-hidden="true">
-    <circle cx="200" cy="62" r="30" fill="#F2A541"><animate attributeName="cy" from="110" to="62" dur="1.6s" fill="freeze" calcMode="spline" keySplines=".2 .8 .2 1" keyTimes="0;1"/></circle>
+    <defs><radialGradient id="sun" cx="50%" cy="40%"><stop offset="0" stop-color="#FFD58A"/><stop offset="1" stop-color="#F2A541"/></radialGradient></defs>
+    <circle cx="200" cy="62" r="30" fill="url(#sun)"><animate attributeName="cy" from="110" to="62" dur="1.6s" fill="freeze" calcMode="spline" keySplines=".2 .8 .2 1" keyTimes="0;1"/></circle>
     <path d="M0 86 L70 44 L120 62 L165 40 L235 58 L280 36 L340 60 L400 34 L400 86Z" fill="#323766"/>
     <path d="M0 86 L60 64 L130 78 L200 62 L270 76 L330 64 L400 76 L400 86Z" fill="#262A4D"/></svg>`;
 }
-function renderAuth(preselect) {
+const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+async function restoreFromFile(file, err) {
+  try {
+    const j = JSON.parse(await file.text()); if (j.app !== 'dincharya' || !j.data || !j.user) throw 0;
+    if (!j.account) return err('This backup has no login inside. Make a new backup from version 2 of the app.');
+    const all = users(); if (all[j.user] && !confirm(`Replace the profile "${j.user}" on this device with the backup?`)) return;
+    const acc = { ...j.account }; delete acc.bio; all[j.user] = acc; saveUsers(all); LS.set('dc:data:' + j.user, j.data);
+    toast(`Profile "${j.user}" restored. Sign in with its password.`); renderAuth(j.user, { noAuto: true });
+  } catch { err('That file is not a Dincharya backup.'); }
+}
+function renderAuth(preselect, opt = {}) {
   document.documentElement.dataset.theme = 'dark';
   const all = users(), names = Object.keys(all);
   let mode = names.length ? 'login' : 'signup';
-  let sel = preselect && all[preselect] ? preselect : names[0];
+  let sel = preselect && all[preselect] ? preselect : (all[LS.get('dc:last', '')] ? LS.get('dc:last', '') : names[0]);
   const draw = () => {
     const u = all[sel];
     app().innerHTML = `<div class="auth"><div class="panel stack">
@@ -356,11 +558,12 @@ function renderAuth(preselect) {
       <div class="card stack">
       ${mode === 'login' ? `
         <h2>Welcome back</h2>
-        <div class="profiles" role="group" aria-label="Profiles">${names.map(n => `<button class="profile" data-u="${esc(n)}" aria-pressed="${n === sel}"><span class="avatar" style="width:30px;height:30px;font-size:.9rem;background:${avatarColor(n)}">${esc(n[0].toUpperCase())}</span>${esc(n)}</button>`).join('')}</div>
-        ${u && u.bio ? `<button class="face-btn" id="bioBtn">${ICON.face}<span><b>Unlock with face or fingerprint</b><br><span class="muted small">Uses your device's own lock</span></span></button><p class="muted small" style="text-align:center">or use your password</p>` : ''}
+        <div class="profiles" role="group" aria-label="Profiles">${names.map(n => `<button class="profile" data-u="${esc(n)}" aria-pressed="${n === sel}"><span class="avatar sm" style="--av:${avatarColor(n)}">${esc(n[0].toUpperCase())}</span>${esc(n)}</button>`).join('')}</div>
+        ${u && u.bio ? `<button class="face-btn" id="bioBtn">${ICON.face}<span><b>Unlock with face or fingerprint</b><br><span class="muted small">Uses your device's own lock</span></span></button><p class="muted small" style="text-align:center;margin:0">or use your password</p>` : ''}
         <form id="loginForm" class="stack" autocomplete="on">
           <input type="text" name="username" value="${esc(sel || '')}" autocomplete="username" hidden>
           <label class="field"><span>Password</span><div class="pw-wrap"><input type="password" id="pw" autocomplete="current-password" required><button type="button" data-show>Show</button></div></label>
+          <label class="check-row"><input type="checkbox" id="rem" checked> Keep me signed in on this device</label>
           <div class="err" id="err" role="alert"></div>
           <button class="btn accent block" type="submit">Unlock</button>
         </form>
@@ -377,25 +580,31 @@ function renderAuth(preselect) {
           <button class="btn accent block" type="submit">Create profile</button>
         </form>
         ${names.length ? '<button class="btn ghost block" id="toLogin">Back to sign in</button>' : ''}`}
-      </div></div></div>`;
+        <label class="link-btn">Restore a profile from a backup file<input type="file" id="restore" accept="application/json,.json" hidden></label>
+      </div>
+      ${standalone() && !names.length ? '<p class="small muted hint">Made a profile in Safari or Chrome before installing? The installed app keeps its own storage. Create your profile here, or restore a backup.</p>' : ''}
+      </div></div>`;
     $$('[data-show]').forEach(b => b.onclick = () => { const i = b.previousElementSibling; i.type = i.type === 'password' ? 'text' : 'password'; b.textContent = i.type === 'password' ? 'Show' : 'Hide'; });
     $$('.profile').forEach(b => b.onclick = () => { sel = b.dataset.u; draw(); });
     $('#toSignup') && ($('#toSignup').onclick = () => { mode = 'signup'; draw(); });
     $('#toLogin') && ($('#toLogin').onclick = () => { mode = 'login'; draw(); });
     const err = m => { $('#err').textContent = m; };
+    $('#restore').onchange = e => e.target.files[0] && restoreFromFile(e.target.files[0], err);
     if (mode === 'login') {
       $('#loginForm').onsubmit = async e => {
         e.preventDefault(); const rec = users()[sel]; if (!rec) return err('Pick a profile first.');
         const wait = (rec.lockUntil || 0) - Date.now(); if (wait > 0) return err(`Too many tries. Wait ${Math.ceil(wait / 1000)} seconds.`);
         const h = await hashPw($('#pw').value, rec.salt, rec.iter);
         const all2 = users();
-        if (safeEq(h, rec.hash)) { all2[sel].fails = 0; all2[sel].lockUntil = 0; saveUsers(all2); startSession(sel); render(); }
+        if (safeEq(h, rec.hash)) { all2[sel].fails = 0; all2[sel].lockUntil = 0; saveUsers(all2); startSession(sel, $('#rem').checked); render(); }
         else { const f = (all2[sel].fails || 0) + 1; all2[sel].fails = f; if (f >= 5) { all2[sel].lockUntil = Date.now() + 30000 * (f - 4); } saveUsers(all2); err(f >= 5 ? `Wrong password. Locked for ${30 * (f - 4)} seconds.` : `Wrong password. ${5 - f} tries left before a short lock.`); $('#pw').select(); }
       };
-      $('#bioBtn') && ($('#bioBtn').onclick = async () => {
-        try { await bioVerify(users()[sel].bio); startSession(sel); render(); }
+      const tryBio = async () => {
+        try { await bioVerify(users()[sel].bio); startSession(sel, true); render(); }
         catch (e) { err(e.name === 'NotAllowedError' ? 'Face or fingerprint unlock was cancelled. Use your password.' : (e.message || 'Unlock failed. Use your password.')); }
-      });
+      };
+      $('#bioBtn') && ($('#bioBtn').onclick = tryBio);
+      if (opt.autoBio && u && u.bio) { opt.autoBio = false; tryBio(); }
     } else {
       $('#pw').oninput = () => { const s = pwScore($('#pw').value); const c = ['#C8414B', '#C8414B', '#F2A541', '#4E8A62', '#2A9D8F'][s]; $('#meter').style.width = (s + 1) * 20 + '%'; $('#meter').style.background = c; $('#meterText').textContent = ['Very weak', 'Weak', 'Fair', 'Strong', 'Very strong'][s]; };
       $('#signupForm').onsubmit = async e => {
@@ -406,7 +615,7 @@ function renderAuth(preselect) {
         if (pw !== $('#pw2').value) return err('The two passwords do not match.');
         const salt = b64(rand(16)), iter = 210000, hash = await hashPw(pw, salt, iter);
         const all2 = users(); all2[name] = { salt, iter, hash, created: Date.now() }; saveUsers(all2);
-        LS.set('dc:data:' + name, defaults()); startSession(name); render();
+        LS.set('dc:data:' + name, defaults()); startSession(name, true); render();
       };
     }
   };
@@ -423,35 +632,78 @@ function renderOnboarding() {
     const steps = [
       () => `<h2>Your sleep</h2><p class="muted">The planner protects your sleep first, then fits everything else around it.</p>
         <div class="grid2"><label class="field"><span>Sleep hours</span><input type="number" id="sh" min="5" max="10" step="0.5" value="${s.sleepHours}"></label>
-        <label class="field"><span>Usual wake-up on days off</span><input type="time" id="wk" value="${s.wake}"></label>
+        <label class="field"><span>Wake-up on days off</span>${timeBtn('wk', s.wake, 'aria-label="Wake-up time"')}</label>
         <label class="field"><span>Travel to work (min)</span><input type="number" id="cm" min="0" max="120" value="${s.commute}"></label>
         <label class="field"><span>Get ready before leaving (min)</span><input type="number" id="rd" min="0" max="90" value="${s.ready}"></label></div>`,
-      () => `<h2>Your usual week</h2><p class="muted">Pick a shift for each day. You can change single days later in Shifts.</p>
-        ${[1, 2, 3, 4, 5, 6, 0].map(d => `<div class="row between" style="padding:6px 0"><b>${DOWL[d]}</b><select data-dow="${d}" style="max-width:220px">${['<option value="">Day off</option>', ...s.presets.map(p => `<option value="${p.id}" ${s.pattern[d] === p.id ? 'selected' : ''}>${esc(p.name)} ${fmt(toMin(p.start))}–${fmt(toMin(p.end))}</option>`)].join('')}</select></div>`).join('')}
-        <p class="small muted">Shift times are editable later in Shifts → Edit shift types.</p>`,
+      () => `<h2>Where do you work?</h2><p class="muted">Add each job, for example Coles, Woolworths or Kraft. Each one gets its own colour.</p>
+        <div class="stack" id="jobList">${s.jobs.map((j, i) => `<div class="row"><span class="dot lg" style="background:${j.color}"></span><input type="text" data-jn="${j.id}" value="${esc(j.name)}" maxlength="24" aria-label="Job ${i + 1} name">${s.jobs.length > 1 ? `<button class="chip" data-jdel="${j.id}" aria-label="Remove ${esc(j.name)}">✕</button>` : ''}</div>`).join('')}</div>
+        <button class="btn ghost block" id="addJob">Add another job</button>`,
+      () => `<h2>Your shift types</h2><p class="muted">Set the usual start and finish for each job. You can pick more than one shift on a day.</p>
+        ${presetEditor()}`,
+      () => `<h2>Your usual week</h2><p class="muted">Tap the shifts you normally work each day. Leave a day empty for a day off.</p>
+        ${weekPatternEditor()}`,
       () => `<h2>What matters to you</h2><p class="muted">Turn routines on and set how long each takes. Ten minutes of daily meditation is enough to start.</p>
-        ${D.cats.map(c => `<div class="list-row"><span style="font-size:1.4rem">${c.icon}</span><div style="flex:1"><b>${esc(c.name)}</b><div class="small muted">${ANCHORS[c.anchor] || 'Around your day'}</div></div>
-        <input type="number" data-mins="${c.id}" value="${c.mins}" min="5" max="240" step="5" style="width:84px" aria-label="${esc(c.name)} minutes"><label class="toggle"><input type="checkbox" data-on="${c.id}" ${c.on ? 'checked' : ''} aria-label="${esc(c.name)} on"><span></span></label></div>`).join('')}`,
+        ${D.cats.map(c => `<div class="list-row"><span class="emo">${c.icon}</span><div style="flex:1"><b>${esc(c.name)}</b><div class="small muted">${ANCHORS[c.anchor] || 'Spread through the day'}</div></div>
+        <input type="number" data-mins="${c.id}" value="${c.mins}" min="5" max="240" step="5" style="width:78px" aria-label="${esc(c.name)} minutes"><label class="toggle"><input type="checkbox" data-on="${c.id}" ${c.on ? 'checked' : ''} aria-label="${esc(c.name)} on"><span></span></label></div>`).join('')}`,
       () => `<h2>Faster unlock</h2>${bio ? `<p class="muted">Use Face ID, Windows Hello or your fingerprint to open Dincharya. Your face never leaves your device; the app only gets a yes or no.</p>
         <button class="face-btn" id="enrol">${ICON.face}<span><b>Turn on face or fingerprint unlock</b></span></button><div class="err" id="err"></div>`
         : `<p class="muted">This browser has no face or fingerprint unlock. You can turn it on later from your phone in You → Account.</p>`}`,
     ];
-    app().innerHTML = `<main class="shell" style="max-width:560px;padding-bottom:40px"><div class="row between" style="margin:10px 0 18px"><h1 style="font-size:1.6rem">Set up your day</h1><span class="muted">${step + 1} of ${steps.length}</span></div>
-      <div class="progress-line" style="margin-bottom:18px"><i style="width:${(step + 1) / steps.length * 100}%"></i></div>
+    app().innerHTML = `<main class="shell narrow"><div class="row between" style="margin:8px 0 14px"><h1 style="font-size:1.5rem">Set up your day</h1><span class="muted">${step + 1} of ${steps.length}</span></div>
+      <div class="progress-line" style="margin-bottom:14px"><i style="width:${(step + 1) / steps.length * 100}%"></i></div>
       <div class="card stack">${steps[step]()}</div>
-      <div class="row between" style="margin-top:18px">${step ? '<button class="btn ghost" id="back">Back</button>' : '<span></span>'}<button class="btn accent" id="next">${step === steps.length - 1 ? 'Start planning' : 'Next'}</button></div></main>`;
+      <div class="row between" style="margin-top:14px">${step ? '<button class="btn ghost" id="back">Back</button>' : '<span></span>'}<button class="btn accent" id="next">${step === steps.length - 1 ? 'Start planning' : 'Next'}</button></div></main>`;
+    bindTimeBtns(app());
     const collect = () => {
-      if (step === 0) { s.sleepHours = Math.min(10, Math.max(5, +$('#sh').value || 7.5)); s.wake = $('#wk').value || '06:30'; s.commute = +$('#cm').value || 0; s.ready = +$('#rd').value || 0; }
-      if (step === 1) $$('[data-dow]').forEach(x => s.pattern[x.dataset.dow] = x.value || null);
-      if (step === 2) { $$('[data-mins]').forEach(x => { D.cats.find(c => c.id === x.dataset.mins).mins = Math.max(5, +x.value || 10); }); $$('[data-on]').forEach(x => { D.cats.find(c => c.id === x.dataset.on).on = x.checked; }); }
+      if (step === 0) { s.sleepHours = Math.min(10, Math.max(5, +$('#sh').value || 7.5)); s.wake = $('#wk').dataset.time || '06:30'; s.commute = +$('#cm').value || 0; s.ready = +$('#rd').value || 0; }
+      if (step === 1) $$('[data-jn]').forEach(x => { jobOf(x.dataset.jn).name = x.value.trim() || 'Work'; });
+      if (step === 2) collectPresets(app());
+      if (step === 3) collectPattern(app());
+      if (step === 4) { $$('[data-mins]').forEach(x => { D.cats.find(c => c.id === x.dataset.mins).mins = Math.max(5, +x.value || 10); }); $$('[data-on]').forEach(x => { D.cats.find(c => c.id === x.dataset.on).on = x.checked; }); }
       save();
     };
+    if (step === 1) {
+      $('#addJob').onclick = () => { collect(); const used = s.jobs.map(j => j.color); s.jobs.push({ id: uid(), name: '', color: COLORS.find(c => !used.includes(c) && c !== '#5B6177') || COLORS[0] }); draw().then(() => { const i = $$('[data-jn]').pop(); i && i.focus(); }); };
+      $$('[data-jdel]').forEach(b => b.onclick = () => { collect(); removeJob(b.dataset.jdel); draw(); });
+    }
+    if (step === 2) bindPresetEditor(app(), () => { collect(); draw(); });
+    if (step === 3) bindPatternEditor(app());
     $('#back') && ($('#back').onclick = () => { collect(); step--; draw(); });
-    $('#next').onclick = () => { collect(); if (step < steps.length - 1) { step++; draw(); } else { D.onboarded = true; save(); render(); } };
+    $('#next').onclick = () => { collect(); if (step < steps.length - 1) { step++; draw(); scrollTo(0, 0); } else { D.onboarded = true; save(); render(); } };
     $('#enrol') && ($('#enrol').onclick = async () => { try { const info = await bioRegister(U); const all = users(); all[U].bio = info; saveUsers(all); toast('Face or fingerprint unlock is on'); $('#enrol').innerHTML = ICON.face + '<span><b>Unlock is on</b></span>'; $('#enrol').disabled = true; } catch (e) { $('#err').textContent = 'Could not turn it on: ' + (e.message || e.name); } });
   };
-  draw();
+  return draw();
 }
+function removeJob(id) {
+  const s = D.settings; if (s.jobs.length < 2) return;
+  s.jobs = s.jobs.filter(j => j.id !== id);
+  const gone = s.presets.filter(p => p.job === id).map(p => p.id);
+  s.presets = s.presets.filter(p => p.job !== id);
+  for (const d in s.pattern) s.pattern[d] = s.pattern[d].filter(pid => !gone.includes(pid));
+}
+/* shared editors: shift types and the usual week */
+function presetEditor() {
+  const s = D.settings;
+  return `<div class="stack" id="presetEd">${s.jobs.map(j => `<div class="job-group"><div class="row"><span class="dot" style="background:${j.color}"></span><b>${esc(j.name)}</b></div>
+    ${s.presets.filter(p => p.job === j.id).map(p => `<div class="preset-row"><input type="text" data-n="${p.id}" value="${esc(p.name)}" aria-label="Shift name" maxlength="16">
+      ${timeBtnA(`data-s="${p.id}" aria-label="${esc(j.name)} ${esc(p.name)} start"`, p.start)}<span class="muted">to</span>${timeBtnA(`data-e="${p.id}" aria-label="${esc(j.name)} ${esc(p.name)} finish"`, p.end)}
+      <button class="chip" data-del="${p.id}" aria-label="Delete ${esc(p.name)}">✕</button></div>`).join('') || '<p class="small muted">No shift types yet.</p>'}
+    <button class="chip" data-addp="${j.id}">+ ${esc(j.name)} shift</button></div>`).join('')}</div>`;
+}
+function collectPresets(root) {
+  D.settings.presets.forEach(p => { const n = $(`[data-n="${p.id}"]`, root); if (!n) return; p.name = n.value.trim() || 'Shift'; p.start = $(`[data-s="${p.id}"]`, root).dataset.time; p.end = $(`[data-e="${p.id}"]`, root).dataset.time; });
+}
+function bindPresetEditor(root, redraw) {
+  const s = D.settings;
+  $$('[data-addp]', root).forEach(b => b.onclick = () => { collectPresets(root); s.presets.push({ id: uid(), name: 'Shift', job: b.dataset.addp, start: '09:00', end: '17:00' }); redraw(); });
+  $$('[data-del]', root).forEach(b => b.onclick = () => { collectPresets(root); s.presets = s.presets.filter(p => p.id !== b.dataset.del); for (const d in s.pattern) s.pattern[d] = s.pattern[d].filter(x => x !== b.dataset.del); redraw(); });
+}
+function weekPatternEditor() {
+  const s = D.settings;
+  return `<div class="stack">${[1, 2, 3, 4, 5, 6, 0].map(d => `<div class="pat-row"><b>${DOW[d]}</b><div class="row wrap">${s.presets.map(p => { const j = jobOf(p.job); return `<button class="chip shift-chip" style="--jc:${j.color}" data-pd="${d}" data-pp="${p.id}" aria-pressed="${s.pattern[d].includes(p.id)}">${s.jobs.length > 1 ? esc(j.name) + ' ' : ''}${esc(p.name)} <span class="small">${fmt(toMin(p.start))}–${fmt(toMin(p.end))}</span></button>`; }).join('')}</div></div>`).join('')}</div>`;
+}
+function bindPatternEditor(root) { $$('[data-pp]', root).forEach(b => b.onclick = () => { b.setAttribute('aria-pressed', b.getAttribute('aria-pressed') !== 'true'); tick(); }); }
+function collectPattern(root) { for (let d = 0; d < 7; d++) D.settings.pattern[d] = $$(`[data-pd="${d}"][aria-pressed=true]`, root).map(b => b.dataset.pp); }
 
 /* ================= TODAY ================= */
 function arcPath(r, a0, a1) {
@@ -462,24 +714,29 @@ function arcPath(r, a0, a1) {
 }
 function dialSvg(plan, isToday) {
   const R = 118, sw = 24;
-  let s = `<svg viewBox="-160 -160 320 320" role="img" aria-label="24 hour plan for the day">`;
-  s += `<circle r="${R}" fill="none" stroke="var(--hair)" stroke-width="${sw}"/>`;
-  // sleep
-  s += `<path d="${arcPath(R, plan.B, plan.W + 1440)}" fill="none" stroke="var(--sleep)" stroke-width="${sw}" opacity=".55"/>`;
+  let s = `<svg viewBox="-160 -160 320 320" role="img" aria-label="24 hour plan for the day">
+    <defs><radialGradient id="dialFace" cx="50%" cy="32%" r="70%"><stop offset="0" stop-color="var(--face-hi)"/><stop offset="1" stop-color="var(--face-lo)"/></radialGradient>
+    <filter id="lift" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="2.5" stdDeviation="2" flood-opacity=".35"/></filter></defs>
+    <circle r="148" fill="var(--bezel)"/><circle r="140" fill="url(#dialFace)"/>`;
+  s += `<circle r="${R}" fill="none" stroke="var(--track)" stroke-width="${sw + 4}"/>`;
+  s += `<path d="${arcPath(R, plan.B, plan.W + 1440)}" fill="none" stroke="var(--sleep)" stroke-width="${sw}" opacity=".7"/>`;
+  s += '<g filter="url(#lift)">';
   for (const b of plan.blocks) {
     if (b.free) continue;
-    const r = b.inside ? R - 22 : R, w = b.inside ? 10 : sw - 2, end = Math.max(b.end, b.start + 4);
-    s += `<path class="arc" data-key="${esc(b.key)}" d="${arcPath(r, b.start + 1, end - 1)}" fill="none" stroke="${b.color}" stroke-width="${w}" opacity="${b.skipped ? .3 : 1}"><title>${esc(b.name)} ${fmt(b.start)}–${fmt(b.end)}</title></path>`;
+    const r = b.inside ? R - 24 : R, w = b.inside ? 9 : sw - 2, end = Math.max(b.end, b.start + 4);
+    s += `<path class="arc" data-key="${esc(b.key)}" d="${arcPath(r, b.start + 1, end - 1)}" fill="none" stroke="${b.color}" stroke-width="${w}" stroke-linecap="${b.inside ? 'round' : 'butt'}" opacity="${b.skipped ? .3 : 1}"><title>${esc(b.name)} ${fmt(b.start)}–${fmt(b.end)}</title></path>`;
   }
+  s += '</g>';
   for (let h = 0; h < 24; h++) {
-    const a = h / 24 * 2 * Math.PI - Math.PI / 2, r1 = R + 16, r2 = R + (h % 6 ? 20 : 24);
+    const a = h / 24 * 2 * Math.PI - Math.PI / 2, r1 = R + 16, r2 = R + (h % 6 ? 19 : 23);
     s += `<line x1="${(Math.cos(a) * r1).toFixed(1)}" y1="${(Math.sin(a) * r1).toFixed(1)}" x2="${(Math.cos(a) * r2).toFixed(1)}" y2="${(Math.sin(a) * r2).toFixed(1)}" stroke="var(--muted)" stroke-width="${h % 6 ? 1 : 2}" opacity=".7"/>`;
-    if (h % 6 === 0) s += `<text x="${(Math.cos(a) * (R + 36)).toFixed(1)}" y="${(Math.sin(a) * (R + 36) + 4).toFixed(1)}" text-anchor="middle" font-size="11" fill="var(--muted)" font-family="var(--body)">${['12 am', '6 am', '12 pm', '6 pm'][h / 6]}</text>`;
+    if (h % 6 === 0) s += `<text x="${(Math.cos(a) * (R + 32)).toFixed(1)}" y="${(Math.sin(a) * (R + 32) + 4).toFixed(1)}" text-anchor="middle" font-size="10.5" fill="var(--muted)" font-family="var(--body)">${['12 am', '6 am', '12 pm', '6 pm'][h / 6]}</text>`;
   }
+  s += `<circle r="${R - 40}" fill="var(--hub)" filter="url(#lift)"/>`;
   if (isToday) {
     const n = nowMin(), a = n / 1440 * 2 * Math.PI - Math.PI / 2;
     s += `<line x1="${(Math.cos(a) * (R - 40)).toFixed(1)}" y1="${(Math.sin(a) * (R - 40)).toFixed(1)}" x2="${(Math.cos(a) * (R + 14)).toFixed(1)}" y2="${(Math.sin(a) * (R + 14)).toFixed(1)}" stroke="var(--text)" stroke-width="3" stroke-linecap="round"/>`;
-    s += `<circle cx="${(Math.cos(a) * R).toFixed(1)}" cy="${(Math.sin(a) * R).toFixed(1)}" r="7" fill="var(--accent)" stroke="var(--bg)" stroke-width="3"/>`;
+    s += `<circle cx="${(Math.cos(a) * R).toFixed(1)}" cy="${(Math.sin(a) * R).toFixed(1)}" r="7.5" fill="var(--accent)" stroke="var(--bg)" stroke-width="3" filter="url(#lift)"/>`;
   }
   return s + '</svg>';
 }
@@ -494,38 +751,94 @@ function renderToday() {
   const tasks = plan.blocks.filter(b => !b.fixed && !b.free && !b.skipped);
   const nd = tasks.filter(b => done[b.key]).length;
   const cur = isToday ? currentBlock(plan) : null;
-  const kindLabel = { off: 'Day off', early: 'Early shift', day: 'Day shift', late: 'Late shift', night: 'Night shift' }[plan.kind];
+  const kindLabel = { off: 'Day off', early: 'Early shift', day: 'Day shift', late: 'Late shift', night: 'Night shift', multi: `${plan.shifts.length} jobs` }[plan.kind];
   const hr = new Date().getHours(), greet = hr < 12 ? 'Good morning' : hr < 18 ? 'Good afternoon' : 'Good evening';
-  $('#main').innerHTML = topbar(isToday ? `${greet}, ${U}` : niceDate(k), isToday ? niceDate(k) : (k < todayKey() ? 'Looking back' : 'Planning ahead')) + `
+  const pct = tasks.length ? Math.round(nd / tasks.length * 100) : 0;
+  const tiles = [['meditate', '🧘', 'Meditate'], ['study', '📘', 'Study'], ['meals', '🍲', 'Meals'], ['journal', '✍️', 'Journal'], ['add', '➕', 'Add task']];
+  $('#main').innerHTML = topbar(isToday ? `${greet}, ${U}` : niceDate(k), isToday ? niceDate(k) : (k < todayKey() ? 'Looking back' : 'Planning ahead'),
+    `<button class="icon-btn" id="remBtn" aria-label="Reminders">${ICON.bell}</button>`) + `
   <div class="today">
     <section class="dialcol stack">
-      <div class="dialwrap">${dialSvg(plan, isToday)}
-        <div class="dial-center">${cur ? `<span class="now-label">Now</span><span class="now-name">${esc(cur.b.name)}</span><span class="now-left">${dur(cur.left)} left</span>` : `<span class="now-label">${kindLabel}</span><span class="now-name">${fmt(plan.W)}</span><span class="now-left">wake up</span>`}</div>
+      <div class="dialwrap" id="dialwrap"><div class="dial3d">${dialSvg(plan, isToday)}
+        <div class="dial-center">${cur ? `<span class="now-label">Now</span><span class="now-name">${esc(cur.b.name)}</span><span class="now-left">${dur(cur.left)} left</span>` : `<span class="now-label">${kindLabel}</span><span class="now-name">${fmt(plan.W)}</span><span class="now-left">wake up</span>`}</div></div>
       </div>
-      <div class="daykind"><span class="pill">${kindLabel}${plan.sh ? ` · ${fmt(plan.sh.start)}–${fmt(plan.sh.end)}` : ''}</span><span class="pill">Wake ${fmt(plan.W)}</span><span class="pill">Bed ${fmt(plan.B)}</span></div>
-      <div class="row between"><button class="btn ghost" data-day="-1" aria-label="Previous day">‹ Prev</button>${isToday ? '' : '<button class="btn ghost" data-day="0">Today</button>'}<button class="btn ghost" data-day="1" aria-label="Next day">Next ›</button></div>
+      <div class="daykind"><span class="pill">${kindLabel}</span><span class="pill">Wake ${fmt(plan.W)}</span><span class="pill">Bed ${fmt(plan.B)}</span></div>
+      <div class="row between daynav"><button class="btn ghost sm" data-day="-1" aria-label="Previous day">‹ Prev</button>${isToday ? '' : '<button class="btn ghost sm" data-day="0">Today</button>'}<button class="btn ghost sm" data-day="1" aria-label="Next day">Next ›</button></div>
     </section>
     <section class="stack">
-      <div class="card"><div class="row between"><h3>${nd} of ${tasks.length} done</h3><span class="muted small">${tasks.length ? Math.round(nd / tasks.length * 100) : 0}%</span></div><div class="progress-line" style="margin-top:10px"><i style="width:${tasks.length ? nd / tasks.length * 100 : 0}%"></i></div></div>
+      <div class="tiles">${tiles.map(([id, ic, l]) => `<button class="tile" data-tile="${id}"><span class="tile-ico">${ic}</span>${l}</button>`).join('')}</div>
+      <div class="card work-card"><div class="row between"><h3>Work ${isToday ? 'today' : 'this day'}</h3><button class="btn ghost sm" id="editShifts">Change</button></div>
+        ${plan.shifts.length ? plan.shifts.map(x => `<div class="work-row"><span class="dot" style="background:${x.color}"></span><b>${esc(x.jobName)}</b><span class="muted">${esc(x.name)}</span><span class="work-time">${fmt(x.start)}–${fmt(x.end)}</span></div>`).join('') : '<p class="muted small" style="margin:6px 0 0">Day off. Tap Change to add a shift.</p>'}</div>
+      <div class="card progress-card"><div class="ring">${progressRing(pct)}</div><div style="flex:1"><h3>${nd} of ${tasks.length} done</h3><div class="small muted">${pct === 100 ? 'Everything done. Nice work.' : 'Tick blocks as you go.'}</div></div>
+        <button class="btn ${editMode ? 'accent' : 'ghost'} sm" id="editToggle" aria-pressed="${editMode}">${editMode ? 'Done editing' : 'Edit plan'}</button></div>
+      ${editMode ? '<div class="note">Edit plan is on. Tap a time to move a block, use − and + to change its length, or skip it for today.</div>' : ''}
       ${plan.notes.map(n => `<div class="note">${esc(n)}</div>`).join('')}
-      <ol class="timeline">
+      <ol class="timeline ${editMode ? 'editing' : ''}">
         ${plan.blocks.map(b => {
-          const isNow = cur && cur.b.key === b.key, d = !!done[b.key];
-          return `<li class="tblock ${b.fixed ? 'fixed' : ''} ${b.free ? 'free' : ''} ${isNow ? 'is-now' : ''} ${d ? 'is-done' : ''} ${b.skipped ? 'is-skip' : ''}" style="--c:${b.color}" data-key="${esc(b.key)}" ${b.inside ? 'data-inside="1"' : ''}>
-            <span class="t">${fmt(b.start)}</span><span class="bar"></span>
-            <div class="body"><div class="n">${b.free ? '' : esc(b.icon) + ' '}${esc(b.name)}</div><div class="m">${dur(b.end - b.start)}${b.inside ? ' · during your shift' : ''}${b.skipped ? ' · skipped' : ''}${isNow ? ' · now' : ''}</div></div>
+          const isNow = cur && cur.b.key === b.key, d = !!done[b.key], editable = editMode && !b.fixed && !b.free;
+          return `<li class="tblock ${b.fixed ? 'fixed' : ''} ${b.free ? 'free' : ''} ${isNow ? 'is-now' : ''} ${d ? 'is-done' : ''} ${b.skipped ? 'is-skip' : ''}" style="--c:${b.color}" data-key="${esc(b.key)}">
+            ${editable ? `<button class="t t-edit" data-mv="${esc(b.key)}" aria-label="Move ${esc(b.name)}">${fmt(b.start)}</button>` : `<span class="t">${fmt(b.start)}</span>`}<span class="bar"></span>
+            <div class="body"><div class="n">${b.free ? '' : esc(b.icon) + ' '}${esc(b.name)}</div><div class="m">${dur(b.end - b.start)}${b.inside ? ' · during your shift' : ''}${b.moved ? ' · moved' : ''}${b.skipped ? ' · skipped' : ''}${isNow ? ' · now' : ''}</div>
+            ${editable ? `<div class="edit-row"><button class="mini" data-len="${esc(b.key)}" data-d="-5" aria-label="Shorter">−</button><button class="mini" data-len="${esc(b.key)}" data-d="5" aria-label="Longer">+</button><button class="mini wide" data-sk="${esc(b.key)}">${b.skipped ? 'Bring back' : 'Skip'}</button>${b.moved || b.extra ? `<button class="mini wide" data-rs="${esc(b.key)}">${b.extra ? 'Delete' : 'Reset'}</button>` : ''}</div>` : ''}</div>
             ${b.fixed || b.free ? '<span></span>' : `<button class="check" role="checkbox" aria-checked="${d}" aria-label="Mark ${esc(b.name)} done" data-check="${esc(b.key)}">${ICON.check}</button>`}
           </li>`; }).join('')}
         <li class="tblock fixed" style="--c:var(--sleep)"><span class="t">${fmt(plan.B)}</span><span class="bar"></span><div class="body"><div class="n">😴 Sleep</div><div class="m">${dur(plan.W + 1440 - plan.B)} · until ${fmt(plan.W + 1440)}</div></div><span></span></li>
       </ol>
+      ${editMode ? '<button class="btn ghost block" id="addTask2">+ Add a task to this day</button>' : ''}
     </section>
   </div>`;
   bindLock($('#main'));
+  tilt($('#dialwrap'));
   $$('[data-day]').forEach(b => b.onclick = () => { const n = +b.dataset.day; viewDay = n === 0 ? null : addDays(k, n); if (viewDay === todayKey()) viewDay = null; renderToday(); });
-  $$('[data-check]').forEach(b => b.onclick = e => { e.stopPropagation(); const key = b.dataset.check; D.done[k] = D.done[k] || {}; D.done[k][key] = !D.done[k][key]; if (!D.done[k][key]) delete D.done[k][key]; save(); renderToday(); });
+  $$('[data-check]').forEach(b => b.onclick = e => { e.stopPropagation(); const key = b.dataset.check; D.done[k] = D.done[k] || {}; D.done[k][key] = !D.done[k][key]; if (!D.done[k][key]) delete D.done[k][key]; else { buzz(12); tick(); } save(); renderToday(); });
   const open = key => { const b = plan.blocks.find(x => x.key === key); if (b && !b.free) blockSheet(k, b); };
-  $$('.tblock[data-key]').forEach(el => el.onclick = () => open(el.dataset.key));
+  $$('.tblock[data-key]').forEach(el => el.onclick = e => { if (e.target.closest('.mini,.t-edit,.check')) return; open(el.dataset.key); });
   $$('.arc').forEach(el => el.onclick = () => open(el.getAttribute('data-key')));
+  $('#editToggle').onclick = () => { editMode = !editMode; buzz(10); renderToday(); };
+  $('#editShifts').onclick = () => daySheet(k, renderToday);
+  $('#remBtn').onclick = remindSheet;
+  $('#addTask2') && ($('#addTask2').onclick = () => extraSheet(k));
+  $$('[data-tile]').forEach(b => b.onclick = () => {
+    buzz(8); const t = b.dataset.tile;
+    if (t === 'meditate') { tab = 'focus'; focusMode = 'meditate'; } else if (t === 'study') { tab = 'focus'; focusMode = 'study'; }
+    else if (t === 'meals') { tab = 'you'; youTab = 'meals'; } else if (t === 'journal') { tab = 'journal'; jDay = isToday ? null : k; } else return extraSheet(k);
+    render(); scrollTo(0, 0);
+  });
+  $$('[data-mv]').forEach(b => b.onclick = async e => { e.stopPropagation(); const bl = plan.blocks.find(x => x.key === b.dataset.mv); const v = await pickTime(toHM(bl.start), `Move ${bl.name}`); if (v) { moveBlock(k, bl, v, bl.end - bl.start); renderToday(); } });
+  $$('[data-len]').forEach(b => b.onclick = e => { e.stopPropagation(); const bl = plan.blocks.find(x => x.key === b.dataset.len); const len = Math.max(5, bl.end - bl.start + +b.dataset.d); moveBlock(k, bl, toHM(bl.start), len); tick(); renderToday(); });
+  $$('[data-sk]').forEach(b => b.onclick = e => { e.stopPropagation(); D.skip[k] = D.skip[k] || {}; if (D.skip[k][b.dataset.sk]) delete D.skip[k][b.dataset.sk]; else D.skip[k][b.dataset.sk] = true; save(); renderToday(); });
+  $$('[data-rs]').forEach(b => b.onclick = e => { e.stopPropagation(); const key = b.dataset.rs; if (key.startsWith('x:')) D.extras[k] = (D.extras[k] || []).filter(x => 'x:' + x.id !== key); else if (D.moves[k]) delete D.moves[k][key]; save(); renderToday(); });
+}
+function moveBlock(k, b, hm, len) {
+  if (b.extra) { const x = (D.extras[k] || []).find(x => x.id === b.extra); if (x) { x.start = hm; x.mins = len; } }
+  else { D.moves[k] = D.moves[k] || {}; D.moves[k][b.key] = { start: hm, len, ...(b.kind === 'diet' ? { name: b.name.replace(' (on break)', '') } : {}) }; }
+  save();
+}
+function progressRing(p) {
+  const r = 20, c = 2 * Math.PI * r;
+  return `<svg viewBox="0 0 52 52"><circle cx="26" cy="26" r="${r}" fill="none" stroke="var(--track)" stroke-width="7"/><circle cx="26" cy="26" r="${r}" fill="none" stroke="var(--accent)" stroke-width="7" stroke-linecap="round" stroke-dasharray="${c * p / 100} ${c}" transform="rotate(-90 26 26)"/><text x="26" y="30.5" text-anchor="middle" font-size="12" font-weight="800" fill="var(--text)" font-family="var(--display)">${p}%</text></svg>`;
+}
+function tilt(el) { // gentle 3D tilt of the dial that follows your finger or mouse
+  if (!el || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const inner = el.firstElementChild;
+  el.onpointermove = e => { const r = el.getBoundingClientRect(), x = (e.clientX - r.left) / r.width - .5, y = (e.clientY - r.top) / r.height - .5; inner.style.transform = `rotateX(${(-y * 10).toFixed(2)}deg) rotateY(${(x * 10).toFixed(2)}deg)`; };
+  el.onpointerleave = () => { inner.style.transform = ''; };
+}
+function extraSheet(k, x) {
+  const isNew = !x; x = x || { id: uid(), name: '', icon: '📌', start: toHM(Math.ceil(nowMin() / 15) * 15 + 15), mins: 30, color: '#E07A3F' };
+  sheet(`<div class="stack"><h2>${isNew ? 'Add a task' : 'Edit task'}</h2><p class="muted small">Just for ${niceDate(k)}. Your routines move around it.</p>
+    <div class="row"><label class="field" style="width:72px"><span>Icon</span><input type="text" id="xi" value="${esc(x.icon)}" maxlength="4" style="text-align:center;font-size:1.2rem"></label><label class="field" style="flex:1"><span>What</span><input type="text" id="xn" value="${esc(x.name)}" maxlength="40" placeholder="e.g. Doctor, Gym, Assignment"></label></div>
+    <div class="grid2"><label class="field"><span>Start</span>${timeBtn('xs', x.start, 'aria-label="Task start"')}</label><label class="field"><span>Minutes</span><input type="number" id="xm" min="5" max="600" step="5" value="${x.mins}"></label></div>
+    <div class="swatches">${COLORS.map(c => `<button style="background:${c}" data-xc="${c}" aria-pressed="${x.color === c}" aria-label="Colour"></button>`).join('')}</div>
+    <button class="btn accent block" id="ok">${isNew ? 'Add task' : 'Save task'}</button></div>`, el => {
+    $$('[data-xc]', el).forEach(b => b.onclick = () => { x.color = b.dataset.xc; $$('[data-xc]', el).forEach(y => y.setAttribute('aria-pressed', y === b)); });
+    $('#ok', el).onclick = () => {
+      x.name = $('#xn', el).value.trim(); if (!x.name) { $('#xn', el).focus(); return; }
+      x.icon = $('#xi', el).value.trim() || '📌'; x.start = $('#xs', el).dataset.time; x.mins = Math.max(5, +$('#xm', el).value || 30);
+      D.extras[k] = (D.extras[k] || []).filter(y => y.id !== x.id); D.extras[k].push(x); save(); closeSheet(); toast(isNew ? 'Task added' : 'Task saved');
+      tab = 'today'; viewDay = k === todayKey() ? null : k; render();
+    };
+  });
 }
 function blockSheet(k, b) {
   const d = !!(D.done[k] || {})[b.key];
@@ -534,18 +847,45 @@ function blockSheet(k, b) {
     comm: ['See who to contact', () => { tab = 'you'; youTab = 'people'; }], diet: ['Open meals', () => { tab = 'you'; youTab = 'meals'; }] }[b.kind];
   const extra = b.kind === 'comm' ? (() => { const due = peopleDue(); return due.length ? `<p><b>Due today:</b> ${due.map(p => esc(p.name)).join(', ')}</p>` : '<p class="muted">Nobody is due. Add people in You → People.</p>'; })()
     : b.kind === 'diet' ? (() => { const pl = (D.meals.plan[fromKey(k).getDay()] || {})[b.meal]; return pl ? `<p><b>Planned:</b> ${esc(pl)}</p>` : ''; })() : '';
-  sheet(`<div class="stack"><div class="row"><span style="font-size:2rem">${esc(b.icon)}</span><div><h2>${esc(b.name)}</h2><div class="muted">${fmt(b.start)} – ${fmt(b.end)} · ${dur(b.end - b.start)}</div></div></div>
+  sheet(`<div class="stack"><div class="row"><span class="emo lg">${esc(b.icon)}</span><div><h2>${esc(b.name)}</h2><div class="muted">${fmt(b.start)} – ${fmt(b.end)} · ${dur(b.end - b.start)}</div></div></div>
     ${extra}
-    ${b.fixed ? '<p class="muted">This block comes from your shift. Change it in Shifts.</p><button class="btn block" id="toWeek">Open shifts</button>' : `
+    ${b.fixed ? '<p class="muted">This block comes from your shift. Change it in Work today.</p><button class="btn block" id="toShift">Change this day\'s shifts</button>' : `
     ${go ? `<button class="btn accent block" id="go">${go[0]}</button>` : ''}
     <div class="grid2"><button class="btn ghost" id="done">${d ? 'Mark not done' : 'Mark done'}</button><button class="btn ghost" id="skip">${b.skipped ? 'Bring back' : 'Skip today'}</button></div>
-    <button class="btn ghost block" id="edit">Edit this routine</button>`}</div>`, el => {
+    <div class="grid2"><label class="field"><span>Start</span>${timeBtn('bs', toHM(b.start), 'aria-label="New start time"')}</label><label class="field"><span>Minutes</span><input type="number" id="bm" min="5" max="600" step="5" value="${b.end - b.start}"></label></div>
+    ${b.moved ? '<button class="btn ghost block" id="reset">Put back where the planner had it</button>' : ''}
+    ${b.extra ? '<button class="btn danger block" id="delx">Delete this task</button>' : '<button class="btn ghost block" id="edit">Edit this routine for every day</button>'}`}</div>`, el => {
     const q = s => $(s, el);
-    q('#toWeek') && (q('#toWeek').onclick = () => { closeSheet(); tab = 'week'; render(); });
+    q('#toShift') && (q('#toShift').onclick = () => { closeSheet(); daySheet(k, renderToday); });
     q('#go') && (q('#go').onclick = () => { closeSheet(); go[1](); render(); });
     q('#done') && (q('#done').onclick = () => { D.done[k] = D.done[k] || {}; if (d) delete D.done[k][b.key]; else D.done[k][b.key] = true; save(); closeSheet(); renderToday(); });
     q('#skip') && (q('#skip').onclick = () => { D.skip[k] = D.skip[k] || {}; if (b.skipped) delete D.skip[k][b.key]; else D.skip[k][b.key] = true; save(); closeSheet(); renderToday(); });
+    const apply = () => { moveBlock(k, b, q('#bs').dataset.time, Math.max(5, +q('#bm').value || 5)); closeSheet(); renderToday(); toast('Plan updated'); };
+    q('#bs') && q('#bs').addEventListener('change', apply); q('#bm') && (q('#bm').onchange = apply);
+    q('#reset') && (q('#reset').onclick = () => { delete D.moves[k][b.key]; save(); closeSheet(); renderToday(); });
+    q('#delx') && (q('#delx').onclick = () => { D.extras[k] = (D.extras[k] || []).filter(x => x.id !== b.extra); save(); closeSheet(); renderToday(); });
     q('#edit') && (q('#edit').onclick = () => { closeSheet(); catSheet(D.cats.find(c => c.id === b.cat)); });
+  });
+}
+async function remindSheet() {
+  const s = D.settings, perm = 'Notification' in window ? Notification.permission : 'unsupported';
+  sheet(`<div class="stack"><h2>Reminders</h2>
+    <div class="row between"><span>Remind me when a block starts</span><label class="toggle"><input type="checkbox" id="ron" ${s.remindOn ? 'checked' : ''}><span></span></label></div>
+    <div class="row between"><span>Include work shifts</span><label class="toggle"><input type="checkbox" id="rsh" ${s.remindShift ? 'checked' : ''}><span></span></label></div>
+    <div><span class="small muted">Sound</span><div class="row wrap" style="margin-top:6px">${Object.entries(SOUNDS).map(([id, [l]]) => `<button class="chip" data-snd="${id}" aria-pressed="${s.remindSound === id}">${l}</button>`).join('')}</div></div>
+    <div><span class="small muted">When</span><div class="row wrap" style="margin-top:6px">${[[0, 'At the start'], [5, '5 min before'], [10, '10 min before'], [15, '15 min before']].map(([v, l]) => `<button class="chip" data-lead="${v}" aria-pressed="${+s.remindLead === v}">${l}</button>`).join('')}</div></div>
+    <div class="note small">In-app reminders ring while Dincharya is open. To get alerts with the app closed, add your week to your phone's calendar below.</div>
+    ${perm === 'default' ? '<button class="btn ghost block" id="perm">Allow pop-up notifications</button>' : perm === 'denied' ? '<p class="small muted">Notifications are blocked for this site in your browser settings.</p>' : ''}
+    <button class="btn accent block" id="ics">Add next 7 days to my calendar</button>
+    <p class="small muted" style="margin:0">iPhone: tap the file, then Add All. Android: open it with Google Calendar. Do this again when your shifts change.</p>
+    <button class="btn ghost block" id="test">Play a test reminder</button></div>`, el => {
+    $('#ron', el).onchange = e => { s.remindOn = e.target.checked; save(); };
+    $('#rsh', el).onchange = e => { s.remindShift = e.target.checked; save(); };
+    $$('[data-snd]', el).forEach(b => b.onclick = () => { s.remindSound = b.dataset.snd; save(); playSound(s.remindSound); $$('[data-snd]', el).forEach(x => x.setAttribute('aria-pressed', x === b)); });
+    $$('[data-lead]', el).forEach(b => b.onclick = () => { s.remindLead = +b.dataset.lead; save(); $$('[data-lead]', el).forEach(x => x.setAttribute('aria-pressed', x === b)); });
+    $('#perm', el) && ($('#perm', el).onclick = async () => { await Notification.requestPermission(); closeSheet(); remindSheet(); });
+    $('#ics', el).onclick = downloadIcs;
+    $('#test', el).onclick = () => notify({ icon: '🧘', name: 'Morning meditation', start: Math.round(nowMin()), end: Math.round(nowMin()) + 10, key: 'test' + Date.now() }, 0);
   });
 }
 
@@ -554,68 +894,76 @@ function mondayOf(k) { const d = fromKey(k), wd = (d.getDay() + 6) % 7; return a
 function renderWeek() {
   weekStart = weekStart || mondayOf(todayKey());
   const days = Array.from({ length: 7 }, (_, i) => addDays(weekStart, i));
-  let total = 0;
+  const totals = {};
   const rows = days.map(k => {
-    const plan = buildDay(k), sh = plan.sh; if (sh) total += sh.end - sh.start;
+    const plan = buildDay(k); plan.shifts.forEach(x => { totals[x.job] = (totals[x.job] || 0) + x.end - x.start; });
     const seg = (a, b, c) => { a = Math.max(a, 0); b = Math.min(b, 1440); return b > a ? `<i style="left:${a / 14.4}%;width:${(b - a) / 14.4}%;background:${c}"></i>` : ''; };
     let bar = '';
-    // sleep segments within this calendar day (previous night + tonight)
     const prev = dayWindow(addDays(k, -1)); bar += seg(prev.B - 1440, plan.W, 'var(--sleep)'); bar += seg(plan.B, 1440, 'var(--sleep)');
     for (const b of buildDay(addDays(k, -1)).blocks) if (!b.free && !b.inside && b.end > 1440) bar += seg(b.start - 1440, b.end - 1440, b.color); // last night's shift spilling past midnight
     for (const b of plan.blocks) if (!b.free && !b.inside) bar += seg(b.start, b.end, b.color);
     const d = fromKey(k);
     return `<button class="weekday ${k === todayKey() ? 'is-today' : ''}" data-k="${k}"><div class="dn">${DOW[d.getDay()]}<small>${d.getDate()} ${MON[d.getMonth()]}</small></div>
-      <div><span class="shiftchip">${sh ? `<span class="dot" style="background:var(--rhodo)"></span>${esc(sh.name)} · ${fmt(sh.start)}–${fmt(sh.end)}` : '<span class="dot" style="background:var(--hair)"></span>Day off'}${D.overrides[k] ? ' <span class="small muted">(changed)</span>' : ''}</span>
+      <div><div class="shiftchips">${plan.shifts.length ? plan.shifts.map(x => `<span class="shiftchip"><span class="dot" style="background:${x.color}"></span>${esc(x.jobName)} ${fmt(x.start)}–${fmt(x.end)}</span>`).join('') : '<span class="shiftchip muted"><span class="dot" style="background:var(--hair)"></span>Day off</span>'}${D.overrides[k] ? ' <span class="small muted">(changed)</span>' : ''}</div>
       <div class="minibar">${bar}</div></div></button>`;
   }).join('');
-  const s = fromKey(weekStart), e = fromKey(days[6]);
+  const s = fromKey(weekStart), e = fromKey(days[6]), all = Object.values(totals).reduce((a, b) => a + b, 0);
   $('#main').innerHTML = topbar('Shifts', `${s.getDate()} ${MON[s.getMonth()]} – ${e.getDate()} ${MON[e.getMonth()]}`) + `
   <div class="stack" style="max-width:760px">
-    <div class="row between"><button class="btn ghost" id="pw">‹ Week</button><div style="text-align:center"><b style="font-family:var(--display);font-size:1.4rem">${dur(total)}</b><div class="small muted">at work this week</div></div><button class="btn ghost" id="nw">Week ›</button></div>
+    <div class="row between"><button class="btn ghost sm" id="pw">‹ Week</button><div style="text-align:center"><b class="big-num">${dur(all)}</b><div class="small muted">at work this week</div></div><button class="btn ghost sm" id="nw">Week ›</button></div>
+    ${D.settings.jobs.length > 1 ? `<div class="job-totals">${D.settings.jobs.map(j => `<span class="pill"><span class="dot" style="background:${j.color}"></span>${esc(j.name)} ${dur(totals[j.id] || 0)}</span>`).join('')}</div>` : ''}
     <div class="card"><div class="hours-axis"><span>12 am</span><span>6 am</span><span>12 pm</span><span>6 pm</span><span>12 am</span></div>${rows}</div>
-    <p class="small muted">Tap a day to change its shift. Every routine on that day moves to fit.</p>
-    <div class="grid2"><button class="btn ghost" id="pattern">Usual week</button><button class="btn ghost" id="presets">Edit shift types</button></div>
+    <p class="small muted">Tap a day to change its shifts. Every routine on that day moves to fit.</p>
+    <div class="grid2"><button class="btn ghost" id="pattern">Usual week</button><button class="btn ghost" id="presets">Jobs & shift types</button></div>
   </div>`;
   bindLock($('#main'));
   $('#pw').onclick = () => { weekStart = addDays(weekStart, -7); renderWeek(); };
   $('#nw').onclick = () => { weekStart = addDays(weekStart, 7); renderWeek(); };
-  $$('.weekday').forEach(b => b.onclick = () => daySheet(b.dataset.k));
-  $('#pattern').onclick = patternSheet; $('#presets').onclick = presetsSheet;
+  $$('.weekday').forEach(b => b.onclick = () => daySheet(b.dataset.k, renderWeek));
+  $('#pattern').onclick = patternSheet; $('#presets').onclick = jobsSheet;
 }
-function daySheet(k) {
-  const sh = shiftFor(k), P = D.settings.presets;
-  sheet(`<div class="stack"><h2>${niceDate(k)}</h2>
-    <div class="row wrap">${P.map(p => `<button class="chip" data-p="${p.id}" aria-pressed="${!!(sh && sh.start === toMin(p.start) && sh.end % 1440 === toMin(p.end))}">${esc(p.name)} ${fmt(toMin(p.start))}–${fmt(toMin(p.end))}</button>`).join('')}<button class="chip" data-p="off" aria-pressed="${!sh}">Day off</button></div>
-    <h3>Custom times</h3><div class="grid2"><label class="field"><span>Start</span><input type="time" id="cs" value="${sh ? toHM(sh.start) : '09:00'}"></label><label class="field"><span>Finish</span><input type="time" id="ce" value="${sh ? toHM(sh.end) : '17:00'}"></label></div>
-    <button class="btn accent block" id="saveC">Save custom shift</button>
-    ${D.overrides[k] ? '<button class="btn ghost block" id="reset">Use my usual week for this day</button>' : ''}
-    <button class="btn ghost block" id="view">See this day's plan</button></div>`, el => {
-    $$('[data-p]', el).forEach(b => b.onclick = () => { const p = P.find(x => x.id === b.dataset.p); D.overrides[k] = p ? { name: p.name, start: p.start, end: p.end } : { off: true }; save(); closeSheet(); renderWeek(); toast('Day updated'); });
-    $('#saveC', el).onclick = () => { D.overrides[k] = { name: 'Shift', start: $('#cs', el).value, end: $('#ce', el).value }; save(); closeSheet(); renderWeek(); toast('Custom shift saved'); };
-    $('#reset', el) && ($('#reset', el).onclick = () => { delete D.overrides[k]; save(); closeSheet(); renderWeek(); });
-    $('#view', el).onclick = () => { closeSheet(); viewDay = k === todayKey() ? null : k; tab = 'today'; render(); };
-  });
+function daySheet(k, after) {
+  const s = D.settings;
+  let list = shiftsFor(k).map(x => ({ job: x.job, name: x.name, start: toHM(x.start), end: toHM(x.end) }));
+  const draw = el => {
+    el.innerHTML = `<div class="grab"></div><div class="stack"><h2>${niceDate(k)}</h2>
+      <div class="stack">${list.length ? list.map((x, i) => { const j = jobOf(x.job); return `<div class="day-shift" style="--jc:${j.color}"><select data-sj="${i}" aria-label="Job">${s.jobs.map(o => `<option value="${o.id}" ${o.id === x.job ? 'selected' : ''}>${esc(o.name)}</option>`).join('')}</select>
+        ${timeBtnA(`data-ss="${i}" aria-label="${esc(j.name)} start"`, x.start)}<span class="muted">to</span>${timeBtnA(`data-se="${i}" aria-label="${esc(j.name)} finish"`, x.end)}<button class="chip" data-sx="${i}" aria-label="Remove shift">✕</button></div>`; }).join('') : '<div class="empty">Day off</div>'}</div>
+      <div><span class="small muted">Add a shift</span><div class="row wrap" style="margin-top:6px">${s.presets.map(p => { const j = jobOf(p.job); return `<button class="chip shift-chip" style="--jc:${j.color}" data-ap="${p.id}">${s.jobs.length > 1 ? esc(j.name) + ' ' : ''}${esc(p.name)} <span class="small">${fmt(toMin(p.start))}</span></button>`; }).join('')}<button class="chip" id="custom">+ Custom</button></div></div>
+      <div class="grid2"><button class="btn ghost" id="off">Make it a day off</button><button class="btn ghost" id="reset" ${D.overrides[k] ? '' : 'disabled'}>Use usual week</button></div>
+      <button class="btn accent block" id="ok">Save this day</button></div>`;
+    bindTimeBtns(el);
+    const collect = () => list.forEach((x, i) => { x.job = $(`[data-sj="${i}"]`, el).value; x.start = $(`[data-ss="${i}"]`, el).dataset.time; x.end = $(`[data-se="${i}"]`, el).dataset.time; });
+    $$('[data-ap]', el).forEach(b => b.onclick = () => { collect(); const p = s.presets.find(p => p.id === b.dataset.ap); list.push({ job: p.job, name: p.name, start: p.start, end: p.end }); tick(); draw(el); });
+    $('#custom', el).onclick = () => { collect(); list.push({ job: s.jobs[0].id, name: 'Shift', start: '09:00', end: '13:00' }); draw(el); };
+    $$('[data-sx]', el).forEach(b => b.onclick = () => { collect(); list.splice(+b.dataset.sx, 1); draw(el); });
+    $('#off', el).onclick = () => { list = []; draw(el); };
+    $('#reset', el).onclick = () => { delete D.overrides[k]; save(); closeSheet(); after && after(); toast('Back to your usual week'); };
+    $('#ok', el).onclick = () => { collect(); list.sort((a, b) => toMin(a.start) - toMin(b.start)); D.overrides[k] = list.length ? { shifts: list } : { off: true }; save(); closeSheet(); after && after(); toast('Day saved'); };
+  };
+  sheet('', el => draw(el));
 }
 function patternSheet() {
-  const s = D.settings;
-  sheet(`<div class="stack"><h2>Usual week</h2><p class="muted small">This repeats every week. Single-day changes win over it.</p>
-    ${[1, 2, 3, 4, 5, 6, 0].map(d => `<div class="row between"><b>${DOWL[d]}</b><select data-dow="${d}" style="max-width:230px">${['<option value="">Day off</option>', ...s.presets.map(p => `<option value="${p.id}" ${s.pattern[d] === p.id ? 'selected' : ''}>${esc(p.name)} ${fmt(toMin(p.start))}–${fmt(toMin(p.end))}</option>`)].join('')}</select></div>`).join('')}
+  sheet(`<div class="stack"><h2>Usual week</h2><p class="muted small">Tap the shifts you normally work. Single-day changes win over this.</p>${weekPatternEditor()}
     <button class="btn accent block" id="ok">Save usual week</button></div>`, el => {
-    $('#ok', el).onclick = () => { $$('[data-dow]', el).forEach(x => s.pattern[x.dataset.dow] = x.value || null); save(); closeSheet(); renderWeek(); toast('Usual week saved'); };
+    bindPatternEditor(el);
+    $('#ok', el).onclick = () => { collectPattern(el); save(); closeSheet(); renderWeek(); toast('Usual week saved'); };
   });
 }
-function presetsSheet() {
+function jobsSheet() {
   const s = D.settings;
   const draw = el => {
-    el.innerHTML = `<div class="grab"></div><div class="stack"><h2>Shift types</h2>
-    ${s.presets.map(p => `<div class="card stack" style="padding:12px"><input type="text" data-n="${p.id}" value="${esc(p.name)}" aria-label="Shift name">
-      <div class="grid2"><input type="time" data-s="${p.id}" value="${p.start}" aria-label="Start"><input type="time" data-e="${p.id}" value="${p.end}" aria-label="Finish"></div>
-      <button class="btn ghost" data-del="${p.id}">Delete</button></div>`).join('')}
-    <button class="btn ghost block" id="addP">Add shift type</button><button class="btn accent block" id="ok">Save shift types</button></div>`;
-    const collect = () => s.presets.forEach(p => { p.name = $(`[data-n="${p.id}"]`, el).value || 'Shift'; p.start = $(`[data-s="${p.id}"]`, el).value; p.end = $(`[data-e="${p.id}"]`, el).value; });
-    $('#addP', el).onclick = () => { collect(); s.presets.push({ id: uid(), name: 'New shift', start: '10:00', end: '18:00' }); draw(el); };
-    $$('[data-del]', el).forEach(b => b.onclick = () => { collect(); s.presets = s.presets.filter(p => p.id !== b.dataset.del); for (const d in s.pattern) if (s.pattern[d] === b.dataset.del) s.pattern[d] = null; draw(el); });
-    $('#ok', el).onclick = () => { collect(); save(); closeSheet(); renderWeek(); toast('Shift types saved'); };
+    el.innerHTML = `<div class="grab"></div><div class="stack"><h2>Jobs</h2>
+      ${s.jobs.map(j => `<div class="row"><input type="color" data-jc="${j.id}" value="${j.color}" aria-label="${esc(j.name)} colour" class="color-in"><input type="text" data-jn="${j.id}" value="${esc(j.name)}" maxlength="24" aria-label="Job name">${s.jobs.length > 1 ? `<button class="chip" data-jdel="${j.id}" aria-label="Remove ${esc(j.name)}">✕</button>` : ''}</div>`).join('')}
+      <button class="chip" id="addJob">+ Add a job</button>
+      <h2 style="margin-top:8px">Shift types</h2>${presetEditor()}
+      <button class="btn accent block" id="ok">Save jobs and shifts</button></div>`;
+    bindTimeBtns(el);
+    const collect = () => { s.jobs.forEach(j => { j.name = $(`[data-jn="${j.id}"]`, el).value.trim() || 'Work'; j.color = $(`[data-jc="${j.id}"]`, el).value; }); collectPresets(el); };
+    $('#addJob', el).onclick = () => { collect(); const used = s.jobs.map(j => j.color); const id = uid(); s.jobs.push({ id, name: 'New job', color: COLORS.find(c => !used.includes(c) && c !== '#5B6177') || COLORS[0] }); s.presets.push({ id: uid(), name: 'Shift', job: id, start: '09:00', end: '17:00' }); draw(el); };
+    $$('[data-jdel]', el).forEach(b => b.onclick = () => { collect(); if (confirm('Remove this job and its shift types?')) { removeJob(b.dataset.jdel); draw(el); } });
+    bindPresetEditor(el, () => draw(el));
+    $('#ok', el).onclick = () => { collect(); save(); closeSheet(); renderWeek(); toast('Jobs and shifts saved'); };
   };
   sheet('', el => draw(el));
 }
@@ -629,12 +977,6 @@ const PATTERNS = {
 };
 const timer = { running: false, end: 0, left: 0, total: 0, iv: null, breathT: null, mode: null };
 function stopTimers() { clearInterval(timer.iv); clearTimeout(timer.breathT); timer.running = false; }
-let audioCtx;
-function bell() {
-  try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); const t = audioCtx.currentTime;
-    [528, 792].forEach((f, i) => { const o = audioCtx.createOscillator(), g = audioCtx.createGain(); o.frequency.value = f; o.type = 'sine'; g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.25 / (i + 1), t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + 3.5); o.connect(g).connect(audioCtx.destination); o.start(t); o.stop(t + 3.6); });
-  } catch {}
-}
 let medSel = { pat: 'box', mins: 10 }, studySel = { subj: null, mins: 25, brk: 5 };
 function habitDays(kind) { // distinct days with a completed session (meditation) – counts toward the 66-day journey
   if (kind === 'meditation') return new Set(D.med.map(m => m.date)).size;
@@ -657,13 +999,13 @@ function renderFocus() {
 function confirmStop() { if (confirm('A session is running. Stop it?')) { stopTimers(); return true; } return false; }
 function journeyRing(n) {
   const p = Math.min(1, n / 66), r = 26, c = 2 * Math.PI * r;
-  return `<svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="${r}" fill="none" stroke="var(--hair)" stroke-width="7"/><circle cx="32" cy="32" r="${r}" fill="none" stroke="var(--accent)" stroke-width="7" stroke-linecap="round" stroke-dasharray="${c * p} ${c}" transform="rotate(-90 32 32)"/><text x="32" y="37" text-anchor="middle" font-size="15" font-weight="800" fill="var(--text)" font-family="var(--display)">${n}</text></svg>`;
+  return `<svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="${r}" fill="none" stroke="var(--track)" stroke-width="7"/><circle cx="32" cy="32" r="${r}" fill="none" stroke="var(--accent)" stroke-width="7" stroke-linecap="round" stroke-dasharray="${c * p} ${c}" transform="rotate(-90 32 32)"/><text x="32" y="37" text-anchor="middle" font-size="15" font-weight="800" fill="var(--text)" font-family="var(--display)">${n}</text></svg>`;
 }
 function meditateView() {
   const n = habitDays('meditation'), wk = D.med.filter(m => m.date >= addDays(todayKey(), -6)).reduce((a, m) => a + m.mins, 0);
   const P = PATTERNS[medSel.pat];
   $('#focusBody').innerHTML = `
-    <div class="orb-stage"><div class="orb" id="orb"><div class="orb-text"><div class="phase" id="phase">${timer.running ? '' : 'Ready'}</div><div class="count" id="cnt">${medSel.mins} min</div></div></div></div>
+    <div class="orb-stage"><div class="orb-ring"><div class="orb" id="orb"><div class="orb-text"><div class="phase" id="phase">${timer.running ? '' : 'Ready'}</div><div class="count" id="cnt">${medSel.mins} min</div></div></div></div></div>
     <div class="timer-big" id="tleft">${pad(medSel.mins)}:00</div>
     <div class="row" style="justify-content:center;gap:12px"><button class="btn accent" id="start" style="min-width:150px">Begin</button><button class="btn ghost" id="stop" disabled>End</button></div>
     <div class="card stack"><h3>Breathing pattern</h3><div class="row wrap">${Object.entries(PATTERNS).map(([id, p]) => `<button class="chip" data-pat="${id}" aria-pressed="${medSel.pat === id}">${p.name}</button>`).join('')}</div><p class="muted small">${P.about}</p>
@@ -682,9 +1024,9 @@ function meditateView() {
     const breathe = () => {
       if (!timer.running || !steps.length) { if (!steps.length) { $('#phase').textContent = 'Breathe'; } return; }
       const [label, sec, big] = steps[si % steps.length]; si++;
-      $('#phase').textContent = label; let c = Math.ceil(sec); $('#cnt').textContent = c;
+      $('#phase').textContent = label; let c = Math.ceil(sec); $('#cnt').textContent = c; buzz(20);
       if (!reduce) { orb.style.transitionDuration = sec + 's'; orb.style.transform = `scale(${big ? 1 : .62})`; }
-      const tick = setInterval(() => { c--; if (c > 0 && $('#cnt')) $('#cnt').textContent = c; else clearInterval(tick); }, 1000);
+      const t = setInterval(() => { c--; if (c > 0 && $('#cnt')) $('#cnt').textContent = c; else clearInterval(t); }, 1000);
       timer.breathT = setTimeout(breathe, sec * 1000);
     };
     breathe();
@@ -732,7 +1074,7 @@ function studyView() {
     $('#sphase').textContent = phase === 'focus' ? 'Focus' : 'Break: stand up, drink water'; $('#sgo').textContent = 'Running'; $('#sgo').disabled = true; $('#sstop').disabled = false;
     timer.iv = setInterval(() => {
       const left = timer.end - Date.now(), el = $('#stleft'); if (!el) return;
-      if (left <= 0) { clearInterval(timer.iv); bell(); if (phase === 'focus') { logStudy(mins); toast('Focus done. Take a break.'); run(studySel.brk, 'break'); } else { stopTimers(); toast('Break over'); studyView(); } return; }
+      if (left <= 0) { clearInterval(timer.iv); bell(); buzz([200, 100, 200]); if (phase === 'focus') { logStudy(mins); toast('Focus done. Take a break.'); run(studySel.brk, 'break'); } else { stopTimers(); toast('Break over'); studyView(); } return; }
       el.textContent = pad(Math.floor(left / 60000)) + ':' + pad(Math.floor(left / 1000) % 60);
     }, 250);
   };
@@ -755,15 +1097,15 @@ function renderJournal() {
   const words = (e.text || '').trim().split(/\s+/).filter(Boolean).length;
   $('#main').innerHTML = topbar('Journal', niceDate(k)) + `
   <div class="stack" style="max-width:680px">
-    <div class="row between"><button class="btn ghost" id="jp">‹ Day</button>${k !== todayKey() ? '<button class="btn ghost" id="jt">Today</button>' : ''}<button class="btn ghost" id="jn" ${k >= todayKey() ? 'disabled' : ''}>Day ›</button></div>
+    <div class="row between"><button class="btn ghost sm" id="jp">‹ Day</button>${k !== todayKey() ? '<button class="btn ghost sm" id="jt">Today</button>' : ''}<button class="btn ghost sm" id="jn" ${k >= todayKey() ? 'disabled' : ''}>Day ›</button></div>
     <div class="card stack"><h3>How was today?</h3><div class="moods">${MOODS.map((m, i) => `<button class="mood" data-mood="${i}" aria-pressed="${e.mood === i}">${moodSvg(i)}${m[0]}</button>`).join('')}</div></div>
-    <div class="card stack"><h3>Three good things</h3><p class="muted small">Small is fine. A good coffee counts.</p>${[0, 1, 2].map(i => `<input type="text" data-good="${i}" value="${esc(e.good[i] || '')}" placeholder="${['Something that went well', 'Someone you are grateful for', 'Something you enjoyed'][i]}" aria-label="Good thing ${i + 1}">`).join('')}</div>
+    <div class="card stack"><h3>Three good things</h3><p class="muted small" style="margin:0">Small is fine. A good coffee counts.</p>${[0, 1, 2].map(i => `<input type="text" data-good="${i}" value="${esc(e.good[i] || '')}" placeholder="${['Something that went well', 'Someone you are grateful for', 'Something you enjoyed'][i]}" aria-label="Good thing ${i + 1}">`).join('')}</div>
     <div class="card stack"><p class="prompt">${esc(prompt)}</p><textarea id="jt2" placeholder="Write freely. Nobody else sees this.">${esc(e.text)}</textarea><div class="row between small muted"><span id="wc">${words} words</span><span id="saved">Saves as you type</span></div></div>
-    ${past.length ? `<div class="card stack"><h3>Earlier entries</h3>${past.map(p => { const x = D.journal[p]; return `<button class="list-row" data-open="${p}" style="width:100%;background:none;border-left:0;border-right:0;border-top:0;text-align:left"><span style="width:30px;color:var(--accent)">${x.mood != null ? moodSvg(x.mood) : ''}</span><span style="flex:1"><b>${niceDate(p)}</b><br><span class="small muted">${esc((x.text || x.good.filter(Boolean).join(' · ')).slice(0, 90))}</span></span></button>`; }).join('')}</div>` : ''}
+    ${past.length ? `<div class="card stack"><h3>Earlier entries</h3>${past.map(p => { const x = D.journal[p]; return `<button class="list-row plain" data-open="${p}"><span style="width:30px;color:var(--accent)">${x.mood != null ? moodSvg(x.mood) : ''}</span><span style="flex:1"><b>${niceDate(p)}</b><br><span class="small muted">${esc((x.text || x.good.filter(Boolean).join(' · ')).slice(0, 90))}</span></span></button>`; }).join('')}</div>` : ''}
   </div>`;
   bindLock($('#main'));
   const put = () => { D.journal[k] = e; const any = e.mood != null || e.text || e.good.some(Boolean); if (any) markKind(k, 'journal'); save(); };
-  $$('[data-mood]').forEach(b => b.onclick = () => { e.mood = +b.dataset.mood; put(); $$('[data-mood]').forEach(x => x.setAttribute('aria-pressed', x === b)); });
+  $$('[data-mood]').forEach(b => b.onclick = () => { e.mood = +b.dataset.mood; put(); buzz(10); $$('[data-mood]').forEach(x => x.setAttribute('aria-pressed', x === b)); });
   let t; const typed = () => { clearTimeout(t); $('#saved').textContent = 'Saving…'; t = setTimeout(() => { put(); $('#saved').textContent = 'Saved'; }, 400); };
   $$('[data-good]').forEach(i => i.oninput = () => { e.good[i.dataset.good] = i.value; typed(); });
   $('#jt2').oninput = () => { e.text = $('#jt2').value; $('#wc').textContent = e.text.trim().split(/\s+/).filter(Boolean).length + ' words'; typed(); };
@@ -777,25 +1119,26 @@ function markKind(k, kind) { const plan = buildDay(k); const b = plan.blocks.fin
 /* ================= YOU: meals, reading, people, progress, routine, account ================= */
 function peopleDue() { const t = todayKey(); return D.people.filter(p => !p.last || addDays(p.last, +p.every) <= t); }
 function renderYou() {
-  const tabsY = [['meals', 'Meals'], ['reading', 'Reading'], ['people', 'People'], ['progress', 'Progress'], ['routine', 'Routine'], ['account', 'Account']];
+  const tabsY = [['routine', 'Routine'], ['meals', 'Meals'], ['reading', 'Reading'], ['people', 'People'], ['progress', 'Progress'], ['account', 'Account']];
   $('#main').innerHTML = topbar('You', 'Make it yours') + `<div class="stack" style="max-width:760px">
     <div class="seg" role="group">${tabsY.map(([id, l]) => `<button data-yt="${id}" aria-pressed="${youTab === id}">${l}</button>`).join('')}</div><div id="ybody" class="stack"></div></div>`;
   bindLock($('#main'));
   $$('[data-yt]').forEach(b => b.onclick = () => { youTab = b.dataset.yt; renderYou(); });
   ({ meals: mealsView, reading: readingView, people: peopleView, progress: progressView, routine: routineView, account: accountView })[youTab]();
+  bindTimeBtns($('#ybody'));
 }
 function mealsView() {
   const k = todayKey(), plan = buildDay(k), meals = plan.blocks.filter(b => b.kind === 'diet'), w = D.meals.water[k] || 0, goal = D.settings.waterGoal, dow = new Date().getDay();
   const pl = D.meals.plan[dow] || {};
   $('#ybody').innerHTML = `
-    <div class="card stack"><h3>Today's meals</h3>${meals.length ? meals.map(b => `<div class="list-row"><span style="width:76px" class="small muted">${fmt(b.start)}</span><div style="flex:1"><b>${esc(b.name)}</b>${pl[b.meal] ? `<div class="small muted">${esc(pl[b.meal])}</div>` : ''}</div><button class="check" style="--c:${b.color}" role="checkbox" aria-checked="${!!(D.done[k] || {})[b.key]}" data-mk="${esc(b.key)}" aria-label="Ate ${esc(b.name)}">${ICON.check}</button></div>`).join('') : '<div class="empty">Meals are off. Turn them on in Routine.</div>'}
-      ${plan.kind === 'night' ? '<div class="note">Night shift tip: eat your main meal before the shift and keep it light between midnight and 6 am. Research on night workers links night-time eating to higher blood sugar.</div>' : ''}</div>
+    <div class="card stack"><h3>Today's meals</h3>${meals.length ? meals.map(b => `<div class="list-row"><span style="width:72px" class="small muted">${fmt(b.start)}</span><div style="flex:1"><b>${esc(b.name)}</b>${pl[b.meal] ? `<div class="small muted">${esc(pl[b.meal])}</div>` : ''}</div><button class="check" style="--c:${b.color}" role="checkbox" aria-checked="${!!(D.done[k] || {})[b.key]}" data-mk="${esc(b.key)}" aria-label="Ate ${esc(b.name)}">${ICON.check}</button></div>`).join('') : '<div class="empty">Meals are off. Turn them on in Routine.</div>'}
+      ${plan.kind === 'night' ? '<div class="note">Night shift tip: eat your main meal before the shift and keep it light between midnight and 6 am.</div>' : ''}</div>
     <div class="card stack"><div class="row between"><h3>Water</h3><span class="muted">${w} of ${goal} glasses</span></div><div class="water">${Array.from({ length: goal }, (_, i) => `<button data-w="${i + 1}" aria-pressed="${i < w}" aria-label="${i + 1} glasses"></button>`).join('')}</div></div>
-    <div class="card stack"><h3>Weekly menu</h3><p class="muted small">Plan what you eat each day. It shows on your timeline.</p>
+    <div class="card stack"><h3>Weekly menu</h3><p class="muted small" style="margin:0">Plan what you eat each day. It shows on your timeline.</p>
       <div class="row wrap">${[1, 2, 3, 4, 5, 6, 0].map(d => `<button class="chip" data-md="${d}" aria-pressed="${d === (mealsView.d ?? dow)}">${DOW[d]}</button>`).join('')}</div>
       ${(() => { const d = mealsView.d ?? dow, p = D.meals.plan[d] || {}; return ['Meal 1 (first meal)', 'Meal 2', 'Meal 3 (last meal)'].map((l, i) => `<label class="field"><span>${l}</span><input type="text" data-mp="${i}" value="${esc(p[i + 1] || '')}" placeholder="${['Oats, banana, eggs', 'Dal, rice, vegetables', 'Chicken curry, roti, salad'][i]}"></label>`).join(''); })()}</div>`;
   $$('[data-mk]').forEach(b => b.onclick = () => { D.done[k] = D.done[k] || {}; D.done[k][b.dataset.mk] = !D.done[k][b.dataset.mk]; save(); mealsView(); });
-  $$('[data-w]').forEach(b => b.onclick = () => { const n = +b.dataset.w; D.meals.water[k] = (w === n ? n - 1 : n); save(); mealsView(); });
+  $$('[data-w]').forEach(b => b.onclick = () => { const n = +b.dataset.w; D.meals.water[k] = (w === n ? n - 1 : n); buzz(8); save(); mealsView(); });
   $$('[data-md]').forEach(b => b.onclick = () => { mealsView.d = +b.dataset.md; mealsView(); });
   $$('[data-mp]').forEach(i => i.onchange = () => { const d = mealsView.d ?? dow; D.meals.plan[d] = D.meals.plan[d] || {}; D.meals.plan[d][+i.dataset.mp + 1] = i.value; save(); toast('Menu saved'); });
 }
@@ -805,8 +1148,8 @@ function readingView() {
   $('#ybody').innerHTML = `
     <div class="card stack"><div class="row between"><h3>${today} pages today</h3><span class="muted small">${per.reduce((a, b) => a + b, 0)} this week</span></div>
       <div class="bars">${per.map((p, i) => `<div><i style="height:${p / mx * 100}%;background:#B98A5A"></i>${DOW[fromKey(days[i]).getDay()][0]}</div>`).join('')}</div></div>
-    <div class="card stack"><h3>Books</h3>${D.books.map(b => `<div class="list-row" style="flex-wrap:wrap"><div style="flex:1;min-width:180px"><b>${esc(b.title)}</b> <span class="muted small">${esc(b.author || '')}</span><div class="book-bar"><i style="width:${b.pages ? Math.min(100, b.current / b.pages * 100) : 0}%"></i></div><div class="small muted">Page ${b.current} of ${b.pages || '?'}</div></div>
-      <button class="btn ghost" data-log="${b.id}">Log pages</button><button class="chip" data-delb="${b.id}">Remove</button></div>`).join('') || '<div class="empty">Add the book you are reading now.</div>'}
+    <div class="card stack"><h3>Books</h3>${D.books.map(b => `<div class="list-row" style="flex-wrap:wrap"><div style="flex:1;min-width:170px"><b>${esc(b.title)}</b> <span class="muted small">${esc(b.author || '')}</span><div class="book-bar"><i style="width:${b.pages ? Math.min(100, b.current / b.pages * 100) : 0}%"></i></div><div class="small muted">Page ${b.current} of ${b.pages || '?'}</div></div>
+      <button class="btn ghost sm" data-log="${b.id}">Log pages</button><button class="chip" data-delb="${b.id}">Remove</button></div>`).join('') || '<div class="empty">Add the book you are reading now.</div>'}
       <button class="btn ghost block" id="addB">Add a book</button></div>`;
   $('#addB').onclick = () => sheet(`<div class="stack"><h2>New book</h2><label class="field"><span>Title</span><input type="text" id="bt" maxlength="80"></label><label class="field"><span>Author</span><input type="text" id="ba" maxlength="60"></label><label class="field"><span>Total pages</span><input type="number" id="bp" min="1" value="250"></label><button class="btn accent block" id="ok">Add book</button></div>`, el => {
     $('#ok', el).onclick = () => { const t = $('#bt', el).value.trim(); if (!t) return; D.books.push({ id: uid(), title: t, author: $('#ba', el).value.trim(), pages: +$('#bp', el).value || 0, current: 0 }); save(); closeSheet(); readingView(); };
@@ -818,8 +1161,8 @@ function readingView() {
 }
 function peopleView() {
   const t = todayKey();
-  $('#ybody').innerHTML = `<div class="card stack"><h3>Stay in touch</h3><p class="muted small">Family, friends, workmates. Set how often you want to reach out and Dincharya reminds you in your calls block.</p>
-    ${D.people.map(p => { const due = !p.last || addDays(p.last, +p.every) <= t; return `<div class="list-row"><span class="avatar" style="width:36px;height:36px;font-size:.9rem;background:${avatarColor(p.name)}">${esc(p.name[0].toUpperCase())}</span><div style="flex:1"><b>${esc(p.name)}</b> ${due ? '<span class="due">Due</span>' : ''}<div class="small muted">Every ${p.every} days${p.last ? ' · last ' + niceDate(p.last) : ''}${p.note ? ' · ' + esc(p.note) : ''}</div></div><button class="btn ghost" data-ct="${p.id}">Contacted</button><button class="chip" data-delp="${p.id}" aria-label="Remove ${esc(p.name)}">✕</button></div>`; }).join('') || '<div class="empty">Add someone you want to keep in touch with.</div>'}
+  $('#ybody').innerHTML = `<div class="card stack"><h3>Stay in touch</h3><p class="muted small" style="margin:0">Family, friends, workmates. Set how often you want to reach out and Dincharya reminds you in your calls block.</p>
+    ${D.people.map(p => { const due = !p.last || addDays(p.last, +p.every) <= t; return `<div class="list-row"><span class="avatar sm" style="--av:${avatarColor(p.name)}">${esc(p.name[0].toUpperCase())}</span><div style="flex:1"><b>${esc(p.name)}</b> ${due ? '<span class="due">Due</span>' : ''}<div class="small muted">Every ${p.every} days${p.last ? ' · last ' + niceDate(p.last) : ''}${p.note ? ' · ' + esc(p.note) : ''}</div></div><button class="btn ghost sm" data-ct="${p.id}">Contacted</button><button class="chip" data-delp="${p.id}" aria-label="Remove ${esc(p.name)}">✕</button></div>`; }).join('') || '<div class="empty">Add someone you want to keep in touch with.</div>'}
     <button class="btn ghost block" id="addP">Add a person</button></div>`;
   $('#addP').onclick = () => sheet(`<div class="stack"><h2>New person</h2><label class="field"><span>Name</span><input type="text" id="pn" maxlength="40"></label><label class="field"><span>Reach out every</span><select id="pe">${[[1, 'day'], [2, '2 days'], [3, '3 days'], [7, 'week'], [14, '2 weeks'], [30, 'month']].map(([v, l]) => `<option value="${v}" ${v === 7 ? 'selected' : ''}>${l}</option>`).join('')}</select></label><label class="field"><span>Note (optional)</span><input type="text" id="pnote" maxlength="60" placeholder="e.g. video call on Sunday"></label><button class="btn accent block" id="ok">Add person</button></div>`, el => {
     $('#ok', el).onclick = () => { const n = $('#pn', el).value.trim(); if (!n) return; D.people.push({ id: uid(), name: n, every: +$('#pe', el).value, last: null, note: $('#pnote', el).value.trim() }); save(); closeSheet(); peopleView(); };
@@ -836,27 +1179,29 @@ function progressView() {
     <div class="card stack"><h3>Plan completed, last 7 days</h3><div class="bars">${rate.map((r, i) => `<div><i style="height:${Math.max(3, r * 100)}%"></i>${DOW[fromKey(days[i]).getDay()][0]}</div>`).join('')}</div></div>
     <div class="card stack"><h3>Meditation minutes</h3><div class="bars">${medMin.map((m, i) => `<div><span>${m || ''}</span><i style="height:${m / mx * 100}%;background:#7C6BD6"></i>${DOW[fromKey(days[i]).getDay()][0]}</div>`).join('')}</div>
       <div class="journey">${journeyRing(habitDays('meditation'))}<div><b>${habitDays('meditation')} of 66 days</b><div class="small muted">Days with at least one meditation session.</div></div></div></div>
-    <div class="card stack"><h3>Streaks</h3><p class="small muted">A streak continues if you miss a single day.</p>${D.cats.filter(c => c.on).map(c => `<div class="list-row"><span style="font-size:1.3rem">${c.icon}</span><span style="flex:1">${esc(c.name)}</span><b>${catStreak(c)} days</b></div>`).join('')}</div>`;
+    <div class="card stack"><h3>Streaks</h3><p class="small muted" style="margin:0">A streak continues if you miss a single day.</p>${D.cats.filter(c => c.on).map(c => `<div class="list-row"><span class="emo">${c.icon}</span><span style="flex:1">${esc(c.name)}</span><b>${catStreak(c)} days</b></div>`).join('')}</div>`;
 }
 function routineView() {
   const s = D.settings;
   $('#ybody').innerHTML = `
-    <div class="card stack"><h3>Your routines</h3><p class="muted small">Tap a routine to change its length, time of day, colour, priority and days.</p>
-      ${D.cats.map(c => `<button class="list-row" data-cat="${c.id}" style="width:100%;background:none;border-left:0;border-right:0;border-top:0;text-align:left;opacity:${c.on ? 1 : .5}"><span class="dot" style="background:${c.color};width:14px;height:14px"></span><span style="font-size:1.3rem">${c.icon}</span><span style="flex:1"><b>${esc(c.name)}</b><br><span class="small muted">${c.kind === 'diet' ? `${c.mins} min per meal` : dur(c.mins)} · ${c.anchor === 'meal' ? 'Spread through the day' : ANCHORS[c.anchor]}${c.on ? '' : ' · off'}</span></span><span class="muted">›</span></button>`).join('')}
+    <div class="card stack"><h3>Your routines</h3><p class="muted small" style="margin:0">Tap a routine to change its length, time of day, colour, priority and days.</p>
+      ${D.cats.map(c => `<button class="list-row plain" data-cat="${c.id}" style="opacity:${c.on ? 1 : .5}"><span class="dot" style="background:${c.color};width:14px;height:14px"></span><span class="emo">${c.icon}</span><span style="flex:1"><b>${esc(c.name)}</b><br><span class="small muted">${c.kind === 'diet' ? `${c.mins} min per meal` : dur(c.mins)} · ${c.anchor === 'meal' ? 'Spread through the day' : ANCHORS[c.anchor]}${c.on ? '' : ' · off'}</span></span><span class="muted">›</span></button>`).join('')}
       <button class="btn ghost block" id="addCat">Add a routine</button></div>
     <div class="card stack"><h3>Sleep and work</h3><div class="grid2">
       <label class="field"><span>Sleep hours</span><input type="number" id="sh" min="5" max="10" step="0.5" value="${s.sleepHours}"></label>
-      <label class="field"><span>Wake-up on days off</span><input type="time" id="wk" value="${s.wake}"></label>
+      <label class="field"><span>Wake-up on days off</span>${timeBtn('wk', s.wake, 'aria-label="Wake-up time"')}</label>
       <label class="field"><span>Travel to work (min)</span><input type="number" id="cm" min="0" max="120" value="${s.commute}"></label>
       <label class="field"><span>Get ready (min)</span><input type="number" id="rd" min="0" max="90" value="${s.ready}"></label>
       <label class="field"><span>Water goal (glasses)</span><input type="number" id="wg" min="1" max="16" value="${s.waterGoal}"></label></div>
-      <div class="row between"><span>Keep food light midnight–6 am</span><label class="toggle"><input type="checkbox" id="an" ${s.avoidNight ? 'checked' : ''}><span></span></label></div></div>
+      <div class="row between"><span>Keep food light midnight–6 am</span><label class="toggle"><input type="checkbox" id="an" ${s.avoidNight ? 'checked' : ''}><span></span></label></div>
+      <div class="grid2"><button class="btn ghost" id="toJobs">Jobs & shift types</button><button class="btn ghost" id="toRem">Reminders</button></div></div>
     <div class="card stack"><h3>Look</h3><div class="seg" role="group">${[['auto', 'Follow the sun'], ['light', 'Light'], ['dark', 'Dark']].map(([v, l]) => `<button data-th="${v}" aria-pressed="${s.theme === v}">${l}</button>`).join('')}</div>
       <div class="swatches">${ACCENTS.map(c => `<button style="background:${c}" data-ac="${c}" aria-pressed="${s.accent === c}" aria-label="Accent colour"></button>`).join('')}</div></div>`;
   const num = (id, key, f = Number) => $(id).onchange = () => { s[key] = f($(id).value); save(); toast('Saved'); };
   num('#sh', 'sleepHours', v => Math.min(10, Math.max(5, +v || 7.5))); num('#cm', 'commute'); num('#rd', 'ready'); num('#wg', 'waterGoal', v => Math.min(16, Math.max(1, +v || 8)));
-  $('#wk').onchange = () => { s.wake = $('#wk').value; save(); toast('Saved'); };
+  $('#wk').addEventListener('change', () => { s.wake = $('#wk').dataset.time; save(); toast('Saved'); });
   $('#an').onchange = () => { s.avoidNight = $('#an').checked; save(); };
+  $('#toJobs').onclick = jobsSheet; $('#toRem').onclick = remindSheet;
   $$('[data-th]').forEach(b => b.onclick = () => { s.theme = b.dataset.th; save(); applyTheme(); routineView(); });
   $$('[data-ac]').forEach(b => b.onclick = () => { s.accent = b.dataset.ac; save(); applyTheme(); routineView(); });
   $$('[data-cat]').forEach(b => b.onclick = () => catSheet(D.cats.find(c => c.id === b.dataset.cat)));
@@ -865,7 +1210,7 @@ function routineView() {
 function catSheet(c) {
   const isNew = !c; c = c ? JSON.parse(JSON.stringify(c)) : { id: uid(), name: '', icon: '⭐', color: COLORS[6], mins: 20, anchor: 'any', prio: 2, kind: 'custom', days: [0, 1, 2, 3, 4, 5, 6], on: true, split: false };
   sheet(`<div class="stack"><h2>${isNew ? 'New routine' : 'Edit routine'}</h2>
-    <div class="row"><label class="field" style="width:80px"><span>Icon</span><input type="text" id="ci" value="${esc(c.icon)}" maxlength="4" style="text-align:center;font-size:1.3rem"></label><label class="field" style="flex:1"><span>Name</span><input type="text" id="cn" value="${esc(c.name)}" maxlength="40" placeholder="e.g. Gym, Prayer, Walk"></label></div>
+    <div class="row"><label class="field" style="width:72px"><span>Icon</span><input type="text" id="ci" value="${esc(c.icon)}" maxlength="4" style="text-align:center;font-size:1.2rem"></label><label class="field" style="flex:1"><span>Name</span><input type="text" id="cn" value="${esc(c.name)}" maxlength="40" placeholder="e.g. Gym, Prayer, Walk"></label></div>
     <div class="grid2"><label class="field"><span>${c.kind === 'diet' ? 'Minutes per meal' : 'Minutes'}</span><input type="number" id="cmn" min="5" max="480" step="5" value="${c.mins}"></label>
     ${c.kind === 'diet' ? '<span></span>' : `<label class="field"><span>When</span><select id="ca">${Object.entries(ANCHORS).map(([v, l]) => `<option value="${v}" ${c.anchor === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>`}</div>
     ${c.kind === 'diet' ? '' : `<label class="field"><span>Type (links the routine to a screen)</span><select id="ck">${Object.entries(KINDS).filter(([v]) => v !== 'diet').map(([v, l]) => `<option value="${v}" ${c.kind === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>`}
@@ -875,7 +1220,7 @@ function catSheet(c) {
     ${c.kind === 'diet' ? '' : `<div class="row between"><span>Split long sessions into parts</span><label class="toggle"><input type="checkbox" id="csp" ${c.split ? 'checked' : ''}><span></span></label></div>`}
     <div class="row between"><span>Routine is on</span><label class="toggle"><input type="checkbox" id="con" ${c.on ? 'checked' : ''}><span></span></label></div>
     <button class="btn accent block" id="ok">${isNew ? 'Add routine' : 'Save routine'}</button>
-    ${isNew || ['diet'].includes(c.kind) ? '' : '<button class="btn danger block" id="del">Delete routine</button>'}</div>`, el => {
+    ${isNew || c.kind === 'diet' ? '' : '<button class="btn danger block" id="del">Delete routine</button>'}</div>`, el => {
     $$('[data-pr]', el).forEach(b => b.onclick = () => { c.prio = +b.dataset.pr; $$('[data-pr]', el).forEach(x => x.setAttribute('aria-pressed', x === b)); });
     $$('[data-dd]', el).forEach(b => b.onclick = () => { const d = +b.dataset.dd; c.days = c.days.includes(d) ? c.days.filter(x => x !== d) : [...c.days, d]; b.setAttribute('aria-pressed', c.days.includes(d)); });
     $$('[data-cc]', el).forEach(b => b.onclick = () => { c.color = b.dataset.cc; $$('[data-cc]', el).forEach(x => x.setAttribute('aria-pressed', x === b)); });
@@ -889,16 +1234,21 @@ function catSheet(c) {
   });
 }
 async function accountView() {
-  const rec = users()[U], bio = await bioSupported();
+  const rec = users()[U], bio = await bioSupported(), rem = LS.get('dc:remember', null);
   $('#ybody').innerHTML = `
-    <div class="card stack"><div class="row"><span class="avatar" style="background:${avatarColor(U)}">${esc(U[0].toUpperCase())}</span><div><b>${esc(U)}</b><div class="small muted">Profile created ${new Date(rec.created).toLocaleDateString()}</div></div></div>
-      <div class="note">Your profile and plans are stored only on this device and browser. Nothing is sent to a server. Use a backup file to move to another device.</div></div>
+    <div class="card stack"><div class="row"><span class="avatar" style="--av:${avatarColor(U)}">${esc(U[0].toUpperCase())}</span><div><b>${esc(U)}</b><div class="small muted">Profile created ${new Date(rec.created).toLocaleDateString()}</div></div></div>
+      <div class="note small">Your profile and plans are stored only on this device and browser. Nothing is sent to a server. Use a backup file to move to another device.</div></div>
+    <div class="card stack"><h3>Signing in</h3>
+      <div class="row between"><span>Keep me signed in on this device</span><label class="toggle"><input type="checkbox" id="remT" ${rem && rem.u === U ? 'checked' : ''}><span></span></label></div>
+      ${rec.bio ? `<div class="row between"><span>Ask for face or fingerprint when I open the app</span><label class="toggle"><input type="checkbox" id="fo" ${D.settings.faceOnOpen ? 'checked' : ''}><span></span></label></div>` : ''}
+      <label class="field"><span>Lock after I stop using it</span><select id="lk">${[[0, 'Never'], [2, 'After 2 minutes'], [5, 'After 5 minutes'], [10, 'After 10 minutes'], [30, 'After 30 minutes']].map(([v, l]) => `<option value="${v}" ${D.settings.lockMins === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>
     <div class="card stack"><h3>Face or fingerprint unlock</h3>
-      ${rec.bio ? '<p class="muted small">On for this device.</p><button class="btn ghost block" id="bioOff">Turn off</button>' : bio ? '<button class="face-btn" id="bioOn" style="background:var(--bg);color:var(--text);border-color:var(--hair)">' + ICON.face + '<span><b>Turn on face or fingerprint unlock</b></span></button>' : '<p class="muted small">Not available in this browser. Try it on your phone, or in a browser with Windows Hello or Touch ID.</p>'}</div>
-    <div class="card stack"><h3>Auto-lock</h3><select id="lk">${[[0, 'Never'], [2, 'After 2 minutes'], [5, 'After 5 minutes'], [10, 'After 10 minutes'], [30, 'After 30 minutes']].map(([v, l]) => `<option value="${v}" ${D.settings.lockMins === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+      ${rec.bio ? '<p class="muted small" style="margin:0">On for this device.</p><button class="btn ghost block" id="bioOff">Turn off</button>' : bio ? '<button class="face-btn light" id="bioOn">' + ICON.face + '<span><b>Turn on face or fingerprint unlock</b></span></button>' : '<p class="muted small" style="margin:0">Not available in this browser. Try it on your phone, or in a browser with Windows Hello or Touch ID.</p>'}</div>
     <div class="card stack"><h3>Change password</h3><input type="password" id="op" placeholder="Current password" autocomplete="current-password"><input type="password" id="np" placeholder="New password (8+ characters)" autocomplete="new-password"><div class="err" id="perr" style="color:var(--rhodo)"></div><button class="btn ghost block" id="chpw">Change password</button></div>
-    <div class="card stack"><h3>Backup</h3><div class="grid2"><button class="btn ghost" id="exp">Download backup</button><label class="btn ghost" style="cursor:pointer">Restore backup<input type="file" id="imp" accept="application/json" hidden></label></div></div>
-    <div class="grid2"><button class="btn block" id="out">Lock now</button><button class="btn danger block" id="delAcc">Delete profile</button></div>`;
+    <div class="card stack"><h3>Backup</h3><p class="small muted" style="margin:0">The backup includes your login, so you can restore it on another phone or browser from the sign-in screen.</p><div class="grid2"><button class="btn ghost" id="exp">Download backup</button><label class="btn ghost" style="cursor:pointer">Restore backup<input type="file" id="imp" accept="application/json,.json" hidden></label></div></div>
+    <div class="grid2"><button class="btn block" id="out">Sign out</button><button class="btn danger block" id="delAcc">Delete profile</button></div>`;
+  $('#remT').onchange = e => { if (e.target.checked) LS.set('dc:remember', { u: U, until: Date.now() + REMEMBER_DAYS * 864e5 }); else LS.del('dc:remember'); toast('Saved'); };
+  $('#fo') && ($('#fo').onchange = e => { D.settings.faceOnOpen = e.target.checked; save(); });
   $('#bioOn') && ($('#bioOn').onclick = async () => { try { const info = await bioRegister(U); const all = users(); all[U].bio = info; saveUsers(all); toast('Unlock is on'); accountView(); } catch (e) { toast('Could not turn on: ' + (e.message || e.name)); } });
   $('#bioOff') && ($('#bioOff').onclick = () => { const all = users(); delete all[U].bio; saveUsers(all); toast('Unlock is off'); accountView(); });
   $('#lk').onchange = () => { D.settings.lockMins = +$('#lk').value; save(); toast('Saved'); };
@@ -908,18 +1258,25 @@ async function accountView() {
     if ($('#np').value.length < 8) return $('#perr').textContent = 'New password needs at least 8 characters.';
     r.salt = b64(rand(16)); r.iter = 210000; r.hash = await hashPw($('#np').value, r.salt, r.iter); saveUsers(all); $('#perr').textContent = ''; $('#op').value = $('#np').value = ''; toast('Password changed');
   };
-  $('#exp').onclick = () => { const blob = new Blob([JSON.stringify({ app: 'dincharya', user: U, data: D }, null, 1)], { type: 'application/json' }); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `dincharya-${U}-${todayKey()}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); };
-  $('#imp').onchange = async e => { try { const j = JSON.parse(await e.target.files[0].text()); if (j.app !== 'dincharya' || !j.data) throw 0; if (!confirm('Replace this profile\'s plans with the backup?')) return; D = Object.assign(defaults(), j.data); save(); toast('Backup restored'); render(); } catch { toast('That file is not a Dincharya backup'); } };
-  $('#out').onclick = lock;
-  $('#delAcc').onclick = () => { if (!confirm(`Delete profile "${U}" and all its plans from this device? This cannot be undone.`)) return; const all = users(); delete all[U]; saveUsers(all); LS.del('dc:data:' + U); U = null; D = null; sessionStorage.removeItem('dc:session'); render(); };
+  $('#exp').onclick = () => { const acc = { ...users()[U] }; delete acc.bio; delete acc.fails; delete acc.lockUntil; const blob = new Blob([JSON.stringify({ app: 'dincharya', v: 2, user: U, account: acc, data: D }, null, 1)], { type: 'application/json' }); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `dincharya-${U}-${todayKey()}.json`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); };
+  $('#imp').onchange = async e => { try { const j = JSON.parse(await e.target.files[0].text()); if (j.app !== 'dincharya' || !j.data) throw 0; if (!confirm('Replace this profile\'s plans with the backup?')) return; D = migrate(j.data); save(); toast('Backup restored'); render(); } catch { toast('That file is not a Dincharya backup'); } };
+  $('#out').onclick = () => lock(true);
+  $('#delAcc').onclick = () => { if (!confirm(`Delete profile "${U}" and all its plans from this device? This cannot be undone.`)) return; const all = users(); delete all[U]; saveUsers(all); LS.del('dc:data:' + U); LS.del('dc:remember'); U = null; D = null; sessionStorage.removeItem('dc:session'); render(); };
 }
 
 /* ================= boot ================= */
 function boot() {
-  const s = JSON.parse(sessionStorage.getItem('dc:session') || 'null');
-  if (s && users()[s.u] && Date.now() - s.t < 30 * 60000) { startSession(s.u); }
+  const s = JSON.parse(sessionStorage.getItem('dc:session') || 'null'), rem = LS.get('dc:remember', null), all = users();
+  if (s && all[s.u]) startSession(s.u);
+  else if (rem && all[rem.u] && rem.until > Date.now()) {
+    const data = LS.get('dc:data:' + rem.u, {});
+    const wantsFace = all[rem.u].bio && (!data.settings || data.settings.faceOnOpen !== false);
+    if (wantsFace) return renderAuth(rem.u, { autoBio: true });
+    startSession(rem.u, true);
+  }
   render();
-  setInterval(() => { if (U && D && D.onboarded && tab === 'today' && !$('.scrim')) { applyTheme(); renderToday(); } }, 60000);
+  setInterval(() => { if (U && D && D.onboarded && tab === 'today' && !$('.scrim') && !editMode && !document.hidden) { applyTheme(); renderToday(); } }, 60000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) reminderCheck(); });
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 }
 boot();
