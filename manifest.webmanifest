@@ -1,0 +1,13 @@
+{
+  "name": "Dincharya — daily planner",
+  "short_name": "Dincharya",
+  "description": "Splits your day around your work shifts: meditation, meals, study, journal, reading and staying in touch.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#1B1E3A",
+  "theme_color": "#1B1E3A",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}
