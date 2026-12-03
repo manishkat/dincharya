@@ -241,54 +241,32 @@ function tickTock() { for (let i = 0; i < 8; i++) setTimeout(tick, i * 380); }
 const SOUNDS = { bell: ['Bell', bell], chime: ['Chime', chime], tick: ['Ticking clock', tickTock] };
 const playSound = name => (SOUNDS[name] || SOUNDS.bell)[1]();
 
-/* ================= clock dial time picker (with ticking) ================= */
+/* ================= time picker: tap the hour, minutes and am/pm ================= */
 function pickTime(hm, title = 'Pick a time') {
-  // iPhone-alarm style wheels: hour, minute, am/pm. Flick with one finger; each step ticks.
+  // Tap-only time picker: tap the hour, tap the minutes, tap am or pm. No dial and no scrolling wheel.
   return new Promise(resolve => {
-    const ROW = 40, STEP = 22, RAD = ROW / (STEP * Math.PI / 180), VIS = 5, h0 = Math.floor(toMin(hm) / 60), m0 = toMin(hm) % 60;
-    const cols = [
-      { key: 'h', label: 'Hour', vals: [12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11], txt: v => v, rep: 21, start: h0 % 12 },
-      { key: 'm', label: 'Minute', vals: Array.from({ length: 60 }, (_, i) => i), txt: v => pad(v), rep: 11, start: m0 },
-      { key: 'ap', label: 'am or pm', vals: ['am', 'pm'], txt: v => v, rep: 1, start: h0 >= 12 ? 1 : 0 },
-    ];
-    const sel = {};
-    let done = false, me = null, lastTick = 0;
-    const value = () => { const hh = cols[0].vals[sel.h] % 12 + (sel.ap ? 12 : 0); return pad(hh) + ':' + pad(cols[1].vals[sel.m]); };
+    let t = toMin(hm), done = false, me = null;
     const finish = v => { if (done) return; done = true; me && me.isConnected && closeOne(me); resolve(v); };
-    const wheels = cols.map(c => `<div class="wheel ${c.key === 'ap' ? 'ap' : ''}" data-w="${c.key}" tabindex="0" role="listbox" aria-label="${c.label}">${Array.from({ length: c.rep }, () => c.vals.map(v => `<div class="wi">${c.txt(v)}</div>`).join('')).join('')}</div>`).join('');
+    const H = () => Math.floor(t / 60), M = () => t % 60, pm = () => H() >= 12;
     me = sheet(`<div class="stack tp"><h2>${esc(title)}</h2><div class="tp-big" id="tpBig" aria-live="polite"></div>
-      <div class="wheels"><div class="wheel-band" aria-hidden="true"></div>${wheels}</div>
+      <div><span class="small muted">Hour</span><div class="tp-hours">${[12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map(h => `<button type="button" class="tp-b" data-h="${h}">${h}</button>`).join('')}</div></div>
+      <div><span class="small muted">Minutes</span><div class="tp-mins">${[0, 15, 30, 45].map(m => `<button type="button" class="tp-b" data-m="${m}">:${pad(m)}</button>`).join('')}</div>
+        <div class="tp-fine">${[[-5, '− 5 min'], [-1, '− 1 min'], [1, '+ 1 min'], [5, '+ 5 min']].map(([d, l]) => `<button type="button" class="mini wide" data-d="${d}">${l}</button>`).join('')}</div></div>
+      <div class="seg tp-ap" role="group" aria-label="am or pm"><button type="button" data-ap="0">am</button><button type="button" data-ap="1">pm</button></div>
       <div class="grid2"><button class="btn ghost" id="tpX">Cancel</button><button class="btn accent" id="tpOk">Set time</button></div></div>`, el => {
-      const big = el.querySelector('#tpBig');
-      const show = () => { const v = toMin(value()); big.textContent = fmt(v); };
-      cols.forEach(c => {
-        const w = el.querySelector(`[data-w="${c.key}"]`), items = w.children, n = c.vals.length, mid = Math.floor(c.rep / 2) * n;
-        let cur = mid + c.start, raf = 0, endT = 0;
-        sel[c.key] = c.start;
-        const paint = () => {
-          raf = 0; const pos = w.scrollTop / ROW, from = Math.max(0, Math.floor(pos) - 6), to = Math.min(items.length - 1, Math.ceil(pos) + 6);
-          for (let i = from; i <= to; i++) { const d = i - pos, a = d * STEP, r = a * Math.PI / 180; if (Math.abs(a) >= 88) { items[i].style.opacity = 0; continue; } items[i].style.transform = `translateY(${(RAD * Math.sin(r) - d * ROW).toFixed(2)}px) perspective(520px) rotateX(${(-a).toFixed(1)}deg)`; items[i].style.opacity = Math.max(.12, Math.cos(r)).toFixed(2); }
-          const idx = Math.round(pos);
-          if (idx !== cur && idx >= 0 && idx < items.length) {
-            if (items[cur]) items[cur].classList.remove('on'); cur = idx; items[cur].classList.add('on');
-            sel[c.key] = idx % n; show();
-            const t = performance.now(); if (t - lastTick > 28) { lastTick = t; tick(); }
-          }
-        };
-        w.addEventListener('scroll', () => {
-          if (!raf) raf = requestAnimationFrame(paint);
-          clearTimeout(endT);
-          endT = setTimeout(() => { // keep looping wheels away from their ends, without a visible jump
-            if (c.rep > 1) { const idx = Math.round(w.scrollTop / ROW), copy = Math.floor(idx / n); if (copy < 2 || copy > c.rep - 3) { const ni = mid + idx % n; w.scrollTop = ni * ROW; cur = ni; for (const it of w.querySelectorAll('.on')) it.classList.remove('on'); items[ni].classList.add('on'); paint(); } }
-          }, 160);
-        }, { passive: true });
-        w.addEventListener('click', e => { const it = e.target.closest('.wi'); if (!it) return; const i = [...items].indexOf(it); w.scrollTo({ top: i * ROW, behavior: 'smooth' }); });
-        w.addEventListener('keydown', e => { const d = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0; if (!d) return; e.preventDefault(); w.scrollBy({ top: d * ROW, behavior: 'smooth' }); });
-        requestAnimationFrame(() => { w.scrollTop = cur * ROW; items[cur].classList.add('on'); paint(); });
-      });
-      show();
+      const draw = () => {
+        el.querySelector('#tpBig').textContent = fmt(t);
+        $$('[data-h]', el).forEach(b => b.setAttribute('aria-pressed', +b.dataset.h % 12 === H() % 12));
+        $$('[data-m]', el).forEach(b => b.setAttribute('aria-pressed', +b.dataset.m === M()));
+        $$('[data-ap]', el).forEach(b => b.setAttribute('aria-pressed', (b.dataset.ap === '1') === pm()));
+      };
+      $$('[data-h]', el).forEach(b => b.onclick = () => { t = ((+b.dataset.h % 12) + (pm() ? 12 : 0)) * 60 + M(); tick(); draw(); });
+      $$('[data-m]', el).forEach(b => b.onclick = () => { t = H() * 60 + +b.dataset.m; tick(); draw(); });
+      $$('[data-d]', el).forEach(b => b.onclick = () => { t = (t + +b.dataset.d + 1440) % 1440; tick(); draw(); });
+      $$('[data-ap]', el).forEach(b => b.onclick = () => { t = (H() % 12 + (b.dataset.ap === '1' ? 12 : 0)) * 60 + M(); tick(); draw(); });
       el.querySelector('#tpX').onclick = () => finish(null);
-      el.querySelector('#tpOk').onclick = () => { buzz(15); finish(value()); };
+      el.querySelector('#tpOk').onclick = () => { buzz(15); finish(toHM(t)); };
+      draw();
     }, () => finish(null), true);
   });
 }

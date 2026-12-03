@@ -411,6 +411,15 @@ input[type=range]{accent-color:var(--accent)}
 .gym-day span{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;text-align:center;overflow-wrap:normal;font-size:.58rem}
 .set-row .check{--c:var(--accent)}
 .card>.person:last-child{border-bottom:0;padding-bottom:0}
+/* ---------- tap-only time picker ---------- */
+.tp-hours{display:grid;grid-template-columns:repeat(6,1fr);gap:6px;margin-top:6px}
+.tp-mins{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:6px}
+.tp-b{border:0;height:50px;border-radius:13px;background:var(--surface2);font-family:var(--display);font-weight:800;font-size:1.2rem;color:var(--text);box-shadow:inset 0 0 0 1.5px var(--hair),0 3px 0 var(--hair);transition:transform .08s}
+.tp-b:active{transform:translateY(2px)}
+.tp-b[aria-pressed=true]{background:var(--text);color:var(--bg);box-shadow:0 3px 0 rgba(0,0,0,.35)}
+.tp-fine{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:8px}
+.tp-fine .mini{height:38px;padding:0 4px}
+.tp-ap button{padding:12px;font-size:1rem}
 </style>
 </head>
 <body>
