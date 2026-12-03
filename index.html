@@ -300,6 +300,30 @@ input:focus,select:focus,textarea:focus{border-color:var(--accent);outline:none}
 .banner>div{flex:1}
 .banner button{border:0;background:none;color:var(--muted);font-size:1rem;padding:6px}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+/* ---------- roster (v3) ---------- */
+.week-label{font-family:var(--display);font-size:1.15rem}
+.job-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(96px,1fr));gap:8px}
+.job-card{--jc:var(--rhodo);display:flex;flex-direction:column;gap:1px;padding:10px 12px;border-radius:16px;background:linear-gradient(180deg,var(--surface2),var(--surface));box-shadow:var(--lift),inset 0 4px 0 var(--jc)}
+.job-card.total{box-shadow:var(--lift),inset 0 4px 0 var(--accent)}
+.job-card .jc-name{font-size:.8rem;font-weight:700;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.job-card b{font-family:var(--display);font-size:1.5rem;line-height:1.1}
+.roster{padding:8px}
+.r-row{display:grid;grid-template-columns:58px repeat(var(--cols),1fr);gap:6px;align-items:stretch;padding:4px 0}
+.r-row+.r-row{border-top:1px solid color-mix(in srgb,var(--hair) 60%,transparent)}
+.r-head{padding-top:0}
+.r-job{--jc:var(--rhodo);font-weight:800;font-size:.85rem;text-align:center;padding:6px 4px;border-radius:10px;background:color-mix(in srgb,var(--jc) 18%,transparent);box-shadow:inset 0 -3px 0 var(--jc);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.r-day{border:0;background:none;text-align:left;padding:6px 2px;display:flex;flex-direction:column;justify-content:center;line-height:1.15;color:var(--text)}
+.r-day b{font-family:var(--display);font-size:1rem}
+.r-day small{font-size:.72rem;color:var(--muted)}
+.r-row.is-today .r-day b{color:var(--accent)}
+.r-cell{--jc:var(--rhodo);border:0;min-height:52px;border-radius:12px;background:var(--bg);box-shadow:var(--well);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;padding:6px 4px;color:var(--text);transition:transform .08s}
+.r-cell:active{transform:scale(.97)}
+.r-cell.on{background:linear-gradient(180deg,color-mix(in srgb,var(--jc) 30%,var(--surface2)),color-mix(in srgb,var(--jc) 18%,var(--surface)));box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--jc) 60%,transparent),0 3px 0 color-mix(in srgb,var(--jc) 45%,transparent)}
+.r-time{font-weight:800;font-size:.86rem;font-variant-numeric:tabular-nums;white-space:nowrap}
+.r-hrs{font-size:.72rem;color:var(--muted)}
+.r-add{font-size:1.2rem;color:var(--muted);opacity:.6}
+.cell-hrs{margin-left:auto;font-family:var(--display);font-size:1.4rem}
+.link-btn{border:0;background:none;width:100%}
 </style>
 </head>
 <body>
