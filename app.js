@@ -221,54 +221,68 @@ const playSound = name => (SOUNDS[name] || SOUNDS.bell)[1]();
 
 /* ================= clock dial time picker (with ticking) ================= */
 function pickTime(hm, title = 'Pick a time') {
+  // iPhone-alarm style wheels: hour, minute, am/pm. Flick with one finger; each step ticks.
   return new Promise(resolve => {
-    let h = Math.floor(toMin(hm) / 60), m = toMin(hm) % 60, mode = 'h';
-    const draw = el => {
-      const pm = h >= 12, h12 = h % 12 || 12;
-      const nums = mode === 'h' ? [12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11] : [0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55];
-      const val = mode === 'h' ? h % 12 : m / 5;
-      const ang = val / 12 * 2 * Math.PI - Math.PI / 2, R = 96;
-      el.querySelector('.clock-face').innerHTML = `<svg viewBox="-130 -130 260 260" class="clock-svg" role="slider" aria-label="${mode === 'h' ? 'Hour' : 'Minute'}" aria-valuenow="${mode === 'h' ? h12 : m}" tabindex="0">
-        <defs><radialGradient id="cf" cx="50%" cy="35%"><stop offset="0" stop-color="var(--face-hi)"/><stop offset="1" stop-color="var(--face-lo)"/></radialGradient></defs>
-        <circle r="124" fill="var(--bezel)"/><circle r="116" fill="url(#cf)"/>
-        ${Array.from({ length: 60 }, (_, i) => { const a = i / 60 * 2 * Math.PI; const r1 = i % 5 ? 110 : 106; return `<line x1="${(Math.sin(a) * r1).toFixed(1)}" y1="${(-Math.cos(a) * r1).toFixed(1)}" x2="${(Math.sin(a) * 114).toFixed(1)}" y2="${(-Math.cos(a) * 114).toFixed(1)}" stroke="var(--muted)" stroke-width="${i % 5 ? .8 : 1.6}" opacity=".6"/>`; }).join('')}
-        <line x1="0" y1="0" x2="${(Math.cos(ang) * R).toFixed(1)}" y2="${(Math.sin(ang) * R).toFixed(1)}" stroke="var(--accent)" stroke-width="4" stroke-linecap="round"/>
-        <circle cx="${(Math.cos(ang) * R).toFixed(1)}" cy="${(Math.sin(ang) * R).toFixed(1)}" r="19" fill="var(--accent)" filter="drop-shadow(0 3px 3px rgba(0,0,0,.35))"/>
-        <circle r="6" fill="var(--accent)"/>
-        ${nums.map((n, i) => { const a = i / 12 * 2 * Math.PI - Math.PI / 2; const on = i === Math.round(val) % 12; return `<text x="${(Math.cos(a) * R).toFixed(1)}" y="${(Math.sin(a) * R + 6).toFixed(1)}" text-anchor="middle" font-size="16" font-weight="700" fill="${on ? '#1B1E3A' : 'var(--text)'}" font-family="var(--body)" pointer-events="none">${mode === 'm' ? pad(n) : n}</text>`; }).join('')}
-      </svg>`;
-      el.querySelector('#tpH').textContent = h12; el.querySelector('#tpM').textContent = pad(m);
-      el.querySelector('#tpH').setAttribute('aria-pressed', mode === 'h'); el.querySelector('#tpM').setAttribute('aria-pressed', mode === 'm');
-      el.querySelector('#tpAm').setAttribute('aria-pressed', !pm); el.querySelector('#tpPm').setAttribute('aria-pressed', pm);
-      const svg = el.querySelector('.clock-svg'); let dragging = false;
-      const setFrom = e => {
-        const r = svg.getBoundingClientRect(), x = e.clientX - r.left - r.width / 2, y = e.clientY - r.top - r.height / 2;
-        let a = Math.atan2(x, -y); if (a < 0) a += 2 * Math.PI; const step = Math.round(a / (2 * Math.PI) * 12) % 12;
-        if (mode === 'h') { const nh = step + (h >= 12 ? 12 : 0); if (nh !== h) { h = nh; tick(); draw(el); } }
-        else { const fine = Math.round(a / (2 * Math.PI) * 60) % 60, nm = Math.round(fine / 5) * 5 % 60; if (nm !== m) { m = nm; tick(); draw(el); } }
-      };
-      svg.onpointerdown = e => { dragging = true; svg.setPointerCapture(e.pointerId); setFrom(e); };
-      svg.onpointermove = e => { if (dragging) setFrom(e); };
-      svg.onpointerup = () => { dragging = false; if (mode === 'h') { mode = 'm'; setTimeout(() => draw(el), 150); } };
-      svg.onkeydown = e => { const d = e.key === 'ArrowUp' || e.key === 'ArrowRight' ? 1 : e.key === 'ArrowDown' || e.key === 'ArrowLeft' ? -1 : 0; if (!d) return; e.preventDefault();
-        if (mode === 'h') h = (h + d + 24) % 24; else m = (m + d * 5 + 60) % 60; tick(); draw(el); el.querySelector('.clock-svg').focus(); };
-    };
-    let done = false, me = null; const finish = v => { if (done) return; done = true; me && me.isConnected && closeOne(me); resolve(v); };
-    me = sheet(`<div class="stack tp"><h2>${esc(title)}</h2>
-      <div class="tp-read"><button class="tp-seg" id="tpH"></button><span>:</span><button class="tp-seg" id="tpM"></button>
-        <div class="tp-ampm"><button id="tpAm">am</button><button id="tpPm">pm</button></div></div>
-      <div class="clock-face"></div>
+    const ROW = 40, VIS = 5, h0 = Math.floor(toMin(hm) / 60), m0 = toMin(hm) % 60;
+    const cols = [
+      { key: 'h', label: 'Hour', vals: [12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11], txt: v => v, rep: 21, start: h0 % 12 },
+      { key: 'm', label: 'Minute', vals: Array.from({ length: 60 }, (_, i) => i), txt: v => pad(v), rep: 11, start: m0 },
+      { key: 'ap', label: 'am or pm', vals: ['am', 'pm'], txt: v => v, rep: 1, start: h0 >= 12 ? 1 : 0 },
+    ];
+    const sel = {};
+    let done = false, me = null, lastTick = 0;
+    const value = () => { const hh = cols[0].vals[sel.h] % 12 + (sel.ap ? 12 : 0); return pad(hh) + ':' + pad(cols[1].vals[sel.m]); };
+    const finish = v => { if (done) return; done = true; me && me.isConnected && closeOne(me); resolve(v); };
+    const wheels = cols.map(c => `<div class="wheel ${c.key === 'ap' ? 'ap' : ''}" data-w="${c.key}" tabindex="0" role="listbox" aria-label="${c.label}">${Array.from({ length: c.rep }, () => c.vals.map(v => `<div class="wi">${c.txt(v)}</div>`).join('')).join('')}</div>`).join('');
+    me = sheet(`<div class="stack tp"><h2>${esc(title)}</h2><div class="tp-big" id="tpBig" aria-live="polite"></div>
+      <div class="wheels"><div class="wheel-band" aria-hidden="true"></div>${wheels}</div>
       <div class="grid2"><button class="btn ghost" id="tpX">Cancel</button><button class="btn accent" id="tpOk">Set time</button></div></div>`, el => {
-      el.querySelector('#tpH').onclick = () => { mode = 'h'; draw(el); };
-      el.querySelector('#tpM').onclick = () => { mode = 'm'; draw(el); };
-      el.querySelector('#tpAm').onclick = () => { if (h >= 12) { h -= 12; tick(); draw(el); } };
-      el.querySelector('#tpPm').onclick = () => { if (h < 12) { h += 12; tick(); draw(el); } };
+      const big = el.querySelector('#tpBig');
+      const show = () => { const v = toMin(value()); big.textContent = fmt(v); };
+      cols.forEach(c => {
+        const w = el.querySelector(`[data-w="${c.key}"]`), items = w.children, n = c.vals.length, mid = Math.floor(c.rep / 2) * n;
+        let cur = mid + c.start, raf = 0, endT = 0;
+        sel[c.key] = c.start;
+        const paint = () => {
+          raf = 0; const pos = w.scrollTop / ROW, from = Math.max(0, Math.floor(pos) - 4), to = Math.min(items.length - 1, Math.ceil(pos) + 4);
+          for (let i = from; i <= to; i++) { const d = i - pos; items[i].style.transform = `rotateX(${(-d * 20).toFixed(1)}deg)`; items[i].style.opacity = Math.max(.15, 1 - Math.abs(d) * .28).toFixed(2); }
+          const idx = Math.round(pos);
+          if (idx !== cur && idx >= 0 && idx < items.length) {
+            if (items[cur]) items[cur].classList.remove('on'); cur = idx; items[cur].classList.add('on');
+            sel[c.key] = idx % n; show();
+            const t = performance.now(); if (t - lastTick > 28) { lastTick = t; tick(); }
+          }
+        };
+        w.addEventListener('scroll', () => {
+          if (!raf) raf = requestAnimationFrame(paint);
+          clearTimeout(endT);
+          endT = setTimeout(() => { // keep looping wheels away from their ends, without a visible jump
+            if (c.rep > 1) { const idx = Math.round(w.scrollTop / ROW), copy = Math.floor(idx / n); if (copy < 2 || copy > c.rep - 3) { const ni = mid + idx % n; w.scrollTop = ni * ROW; cur = ni; for (const it of w.querySelectorAll('.on')) it.classList.remove('on'); items[ni].classList.add('on'); paint(); } }
+          }, 160);
+        }, { passive: true });
+        w.addEventListener('click', e => { const it = e.target.closest('.wi'); if (!it) return; const i = [...items].indexOf(it); w.scrollTo({ top: i * ROW, behavior: 'smooth' }); });
+        w.addEventListener('keydown', e => { const d = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0; if (!d) return; e.preventDefault(); w.scrollBy({ top: d * ROW, behavior: 'smooth' }); });
+        requestAnimationFrame(() => { w.scrollTop = cur * ROW; items[cur].classList.add('on'); paint(); });
+      });
+      show();
       el.querySelector('#tpX').onclick = () => finish(null);
-      el.querySelector('#tpOk').onclick = () => { buzz(15); finish(pad(h) + ':' + pad(m)); };
-      draw(el);
+      el.querySelector('#tpOk').onclick = () => { buzz(15); finish(value()); };
     }, () => finish(null), true);
   });
 }
+/* ===== phone feel: keyboard-aware sheets, tab bar that hides while you scroll ===== */
+(() => {
+  const vv = window.visualViewport;
+  if (vv) { const f = () => document.documentElement.style.setProperty('--kb', Math.max(0, innerHeight - vv.height - vv.offsetTop) + 'px'); vv.addEventListener('resize', f); vv.addEventListener('scroll', f); }
+  addEventListener('focusin', e => { const t = e.target; if (t.matches && t.matches('.sheet input, .sheet textarea, .sheet select')) setTimeout(() => t.scrollIntoView({ block: 'center', behavior: 'smooth' }), 320); });
+  let lastY = scrollY;
+  addEventListener('scroll', () => {
+    const nav = $('nav.tabs'), y = scrollY; if (!nav) return;
+    if (y > lastY + 6 && y > 80) nav.classList.add('hide'); else if (y < lastY - 6 || y < 40) nav.classList.remove('hide');
+    lastY = y;
+  }, { passive: true });
+  addEventListener('click', e => { const nav = $('nav.tabs'); if (nav && nav.classList.contains('hide') && !e.target.closest('button,a,input,select,textarea,label,.wheel')) nav.classList.remove('hide'); });
+})();
 const timeBtn = (id, hm, attrs = '') => `<button type="button" class="timebtn" id="${id}" data-time="${hm}" ${attrs}>${fmt(toMin(hm))}</button>`;
 const timeBtnA = (attrs, hm, label = '') => `<button type="button" class="timebtn" data-time="${hm}" ${attrs}>${fmt(toMin(hm))}</button>`;
 function bindTimeBtns(root) {
