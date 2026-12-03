@@ -94,7 +94,7 @@ function defaults() {
       { id: 'comm', name: 'Calls & messages', icon: '💬', color: '#2A9D8F', mins: 20, anchor: 'postShift', prio: 2, kind: 'comm', days: [0, 1, 2, 3, 4, 5, 6], on: true, split: false },
       { id: 'reading', name: 'Reading', icon: '📖', color: '#B98A5A', mins: 20, anchor: 'bed', prio: 2, kind: 'reading', days: [0, 1, 2, 3, 4, 5, 6], on: true, split: false },
       { id: 'journal', name: 'Journal', icon: '✍️', color: '#D4699A', mins: 10, anchor: 'bed', prio: 2, kind: 'journal', days: [0, 1, 2, 3, 4, 5, 6], on: true, split: false },
-      { id: 'med-pm', name: 'Wind-down breathing', icon: '🌙', color: '#7C6BD6', mins: 5, anchor: 'bed', prio: 1, kind: 'meditation', days: [0, 1, 2, 3, 4, 5, 6], on: true, split: false },
+      { id: 'med-pm', name: 'Bedtime breathing', icon: '🌙', color: '#7C6BD6', mins: 5, anchor: 'bed', prio: 1, kind: 'meditation', days: [0, 1, 2, 3, 4, 5, 6], on: true, split: false },
     ],
     overrides: {}, done: {}, skip: {}, moves: {}, extras: {},
     med: [], study: { subjects: [{ id: 's1', name: 'My unit', color: '#3F74B0' }], log: [] },
@@ -103,7 +103,20 @@ function defaults() {
     onboarded: false,
   };
 }
-function migrate(d) { // upgrade data saved by version 1
+const ROUTINE_DESC = {
+  'med-am': 'A short sit-down meditation to start the day calm', diet: 'Your meals, timed around your shifts', study: 'Focused study blocks, split into parts',
+  comm: 'Call or message family and friends', reading: 'Read a few pages of your book', journal: 'Write how the day went and three good things',
+  'med-pm': 'Slow breathing for 5 minutes to help you fall asleep',
+};
+const ROUTINE_LIB = [
+  ['Mind', [['Meditation', '🧘', '#7C6BD6', 10, 'wake', 'meditation', 'Sit quietly and follow your breath'], ['Bedtime breathing', '🌙', '#7C6BD6', 5, 'bed', 'meditation', 'Slow breathing to help you fall asleep'], ['Prayer or puja', '🙏', '#F2A541', 15, 'wake', 'custom', 'Time for prayer, puja or quiet reflection'], ['Yoga', '🧎', '#2A9D8F', 20, 'morning', 'custom', 'Gentle stretching and breathing'], ['Gratitude', '💛', '#D4699A', 5, 'bed', 'journal', 'Write three things you are thankful for']]],
+  ['Body', [['Gym workout', '🏋️', '#C8414B', 60, 'afternoon', 'custom', 'Strength training at the gym'], ['Walk', '🚶', '#4E8A62', 30, 'evening', 'custom', 'A walk outside to move and reset'], ['Run', '🏃', '#E07A3F', 30, 'morning', 'custom', 'A run or jog'], ['Stretching', '🤸', '#2A9D8F', 10, 'bed', 'custom', 'Loosen up after work'], ['Sport or football', '⚽', '#4E8A62', 90, 'evening', 'custom', 'Training or a match'], ['Skincare', '🧴', '#D4699A', 10, 'bed', 'custom', 'Wash and look after your skin']]],
+  ['Learn', [['Study', '📘', '#3F74B0', 90, 'any', 'study', 'Focused study blocks'], ['Reading', '📖', '#B98A5A', 20, 'bed', 'reading', 'Read a few pages of your book'], ['Language practice', '🗣️', '#3F74B0', 15, 'any', 'study', 'Practise a language, for example on Duolingo'], ['Online course', '💻', '#3F74B0', 45, 'any', 'study', 'Work through a course or certificate'], ['Coding practice', '⌨️', '#5B6177', 45, 'any', 'study', 'Build or practise code']]],
+  ['Home', [['Cook', '🍳', '#E07A3F', 45, 'evening', 'custom', 'Cook a meal or prep food for the week'], ['Tidy up', '🧹', '#5B6177', 15, 'evening', 'custom', 'A quick clean of your space'], ['Laundry', '🧺', '#5B6177', 30, 'any', 'custom', 'Wash, dry and fold'], ['Grocery shopping', '🛒', '#4E8A62', 45, 'any', 'custom', 'Shop for the week']]],
+  ['People', [['Calls & messages', '💬', '#2A9D8F', 20, 'postShift', 'comm', 'Call or message family and friends'], ['Family call', '📞', '#2A9D8F', 30, 'evening', 'comm', 'A longer call with family'], ['Partner time', '❤️', '#C8414B', 60, 'evening', 'custom', 'Time together, phones away']]],
+  ['You', [['Journal', '✍️', '#D4699A', 10, 'bed', 'journal', 'Write how the day went'], ['Plan tomorrow', '🗒️', '#F2A541', 10, 'bed', 'custom', "Check tomorrow's shifts and plan ahead"], ['Screen-free time', '📵', '#5B6177', 30, 'bed', 'custom', 'Phone away before bed'], ['Hobby time', '🎨', '#B98A5A', 45, 'any', 'custom', 'Painting, music or anything you enjoy'], ['Budget check', '💰', '#4E8A62', 10, 'any', 'custom', 'Check spending and bills']]],
+];
+function migrate(d) { // upgrade data saved by older versions
   const base = defaults();
   d = Object.assign(base, d); d.settings = Object.assign(defaults().settings, d.settings);
   const s = d.settings;
@@ -111,6 +124,7 @@ function migrate(d) { // upgrade data saved by version 1
   s.presets.forEach(p => { if (!p.job) p.job = s.jobs[0].id; });
   for (let i = 0; i < 7; i++) { const v = s.pattern[i]; s.pattern[i] = Array.isArray(v) ? v : v ? [v] : []; }
   for (const k in d.overrides) { const o = d.overrides[k]; if (o && !o.off && !o.shifts) d.overrides[k] = { shifts: [{ job: s.jobs[0].id, name: o.name || 'Shift', start: o.start, end: o.end }] }; }
+  d.cats.forEach(c => { if (c.id === 'med-pm' && c.name === 'Wind-down breathing') c.name = 'Bedtime breathing'; if (c.desc == null && ROUTINE_DESC[c.id]) c.desc = ROUTINE_DESC[c.id]; });
   d.moves = d.moves || {}; d.extras = d.extras || {}; d.v = 2;
   return d;
 }
@@ -200,11 +214,18 @@ function applyTheme() {
 /* ================= sound ================= */
 let audioCtx;
 const ac = () => (audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)());
-function tick() { // short mechanical click for the clock dial
-  try { const c = ac(), t = c.currentTime, o = c.createOscillator(), g = c.createGain(); o.type = 'square'; o.frequency.setValueAtTime(2200, t); o.frequency.exponentialRampToValueAtTime(900, t + 0.02);
-    g.gain.setValueAtTime(0.08, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.03); o.connect(g).connect(c.destination); o.start(t); o.stop(t + 0.04); } catch {}
-  buzz(6);
+let noiseBuf;
+function tick() { // soft, short click like an iPhone picker (filtered noise, no harsh square wave)
+  try {
+    const c = ac(); if (c.state === 'suspended') c.resume();
+    if (!noiseBuf) { const n = Math.floor(c.sampleRate * 0.014); noiseBuf = c.createBuffer(1, n, c.sampleRate); const d = noiseBuf.getChannelData(0); for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, 5); }
+    const t = c.currentTime, s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+    s.buffer = noiseBuf; f.type = 'bandpass'; f.frequency.value = 2600; f.Q.value = 1.1; g.gain.value = 0.5;
+    s.connect(f).connect(g).connect(c.destination); s.start(t);
+  } catch {}
+  buzz(4);
 }
+addEventListener('pointerdown', () => { try { const c = ac(); if (c.state !== 'running') c.resume(); } catch {} }, { passive: true });
 function bell() {
   try { const c = ac(), t = c.currentTime;
     [528, 792].forEach((f, i) => { const o = c.createOscillator(), g = c.createGain(); o.frequency.value = f; o.type = 'sine'; g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.25 / (i + 1), t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + 3.5); o.connect(g).connect(c.destination); o.start(t); o.stop(t + 3.6); });
@@ -223,7 +244,7 @@ const playSound = name => (SOUNDS[name] || SOUNDS.bell)[1]();
 function pickTime(hm, title = 'Pick a time') {
   // iPhone-alarm style wheels: hour, minute, am/pm. Flick with one finger; each step ticks.
   return new Promise(resolve => {
-    const ROW = 40, VIS = 5, h0 = Math.floor(toMin(hm) / 60), m0 = toMin(hm) % 60;
+    const ROW = 40, STEP = 22, RAD = ROW / (STEP * Math.PI / 180), VIS = 5, h0 = Math.floor(toMin(hm) / 60), m0 = toMin(hm) % 60;
     const cols = [
       { key: 'h', label: 'Hour', vals: [12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11], txt: v => v, rep: 21, start: h0 % 12 },
       { key: 'm', label: 'Minute', vals: Array.from({ length: 60 }, (_, i) => i), txt: v => pad(v), rep: 11, start: m0 },
@@ -244,8 +265,8 @@ function pickTime(hm, title = 'Pick a time') {
         let cur = mid + c.start, raf = 0, endT = 0;
         sel[c.key] = c.start;
         const paint = () => {
-          raf = 0; const pos = w.scrollTop / ROW, from = Math.max(0, Math.floor(pos) - 4), to = Math.min(items.length - 1, Math.ceil(pos) + 4);
-          for (let i = from; i <= to; i++) { const d = i - pos; items[i].style.transform = `rotateX(${(-d * 20).toFixed(1)}deg)`; items[i].style.opacity = Math.max(.15, 1 - Math.abs(d) * .28).toFixed(2); }
+          raf = 0; const pos = w.scrollTop / ROW, from = Math.max(0, Math.floor(pos) - 6), to = Math.min(items.length - 1, Math.ceil(pos) + 6);
+          for (let i = from; i <= to; i++) { const d = i - pos, a = d * STEP, r = a * Math.PI / 180; if (Math.abs(a) >= 88) { items[i].style.opacity = 0; continue; } items[i].style.transform = `translateY(${(RAD * Math.sin(r) - d * ROW).toFixed(2)}px) perspective(520px) rotateX(${(-a).toFixed(1)}deg)`; items[i].style.opacity = Math.max(.12, Math.cos(r)).toFixed(2); }
           const idx = Math.round(pos);
           if (idx !== cur && idx >= 0 && idx < items.length) {
             if (items[cur]) items[cur].classList.remove('on'); cur = idx; items[cur].classList.add('on');
@@ -536,10 +557,10 @@ function render() {
 }
 const avatarColor = n => COLORS[[...n].reduce((a, c) => a + c.charCodeAt(0), 0) % COLORS.length];
 function topbar(title, sub, extra = '') {
-  return `<header class="topbar"><div><div class="date">${esc(sub)}</div><h1>${esc(title)}</h1></div>
-  <div class="row">${extra}<button class="avatar" style="--av:${avatarColor(U)}" data-act="lock" aria-label="Lock app">${esc(U[0].toUpperCase())}</button></div></header>`;
+  return `<header class="topbar"><div style="min-width:0"><div class="date">${esc(sub)}</div><h1>${esc(title)}</h1></div>
+  <div class="row" style="flex:none">${extra}<button class="avatar" style="--av:${avatarColor(U)}" data-act="me" aria-label="Your account and settings" title="Your account and settings">${esc(U[0].toUpperCase())}</button></div></header>`;
 }
-function bindLock(root) { $$('[data-act=lock]', root).forEach(b => b.onclick = () => lock(false)); }
+function bindLock(root) { $$('[data-act=me]', root).forEach(b => b.onclick = () => { tab = 'you'; youTab = 'account'; render(); scrollTo(0, 0); }); }
 
 /* ================= AUTH ================= */
 function sunriseSvg() {
@@ -657,6 +678,7 @@ function renderOnboarding() {
       () => `<h2>Your usual week</h2><p class="muted">Tap the shifts you normally work each day. Leave a day empty for a day off.</p>
         ${weekPatternEditor()}`,
       () => `<h2>What matters to you</h2><p class="muted">Turn routines on and set how long each takes. Ten minutes of daily meditation is enough to start.</p>
+        <button class="btn ghost block" id="libBtn">Browse more routines</button>
         ${D.cats.map(c => `<div class="list-row"><span class="emo">${c.icon}</span><div style="flex:1"><b>${esc(c.name)}</b><div class="small muted">${ANCHORS[c.anchor] || 'Spread through the day'}</div></div>
         <input type="number" data-mins="${c.id}" value="${c.mins}" min="5" max="240" step="5" style="width:78px" aria-label="${esc(c.name)} minutes"><label class="toggle"><input type="checkbox" data-on="${c.id}" ${c.on ? 'checked' : ''} aria-label="${esc(c.name)} on"><span></span></label></div>`).join('')}`,
       () => `<h2>Faster unlock</h2>${bio ? `<p class="muted">Use Face ID, Windows Hello or your fingerprint to open Dincharya. Your face never leaves your device; the app only gets a yes or no.</p>
@@ -682,6 +704,7 @@ function renderOnboarding() {
     }
     if (step === 2) bindPresetEditor(app(), () => { collect(); draw(); });
     if (step === 3) bindPatternEditor(app());
+    if (step === 4) $('#libBtn').onclick = () => { collect(); libSheet(() => draw()); };
     $('#back') && ($('#back').onclick = () => { collect(); step--; draw(); });
     $('#next').onclick = () => { collect(); if (step < steps.length - 1) { step++; draw(); scrollTo(0, 0); } else { D.onboarded = true; save(); render(); } };
     $('#enrol') && ($('#enrol').onclick = async () => { try { const info = await bioRegister(U); const all = users(); all[U].bio = info; saveUsers(all); toast('Face or fingerprint unlock is on'); $('#enrol').innerHTML = ICON.face + '<span><b>Unlock is on</b></span>'; $('#enrol').disabled = true; } catch (e) { $('#err').textContent = 'Could not turn it on: ' + (e.message || e.name); } });
@@ -769,14 +792,15 @@ function renderToday() {
   const hr = new Date().getHours(), greet = hr < 12 ? 'Good morning' : hr < 18 ? 'Good afternoon' : 'Good evening';
   const pct = tasks.length ? Math.round(nd / tasks.length * 100) : 0;
   const tiles = [['meditate', '🧘', 'Meditate'], ['study', '📘', 'Study'], ['meals', '🍲', 'Meals'], ['journal', '✍️', 'Journal'], ['add', '➕', 'Add task']];
-  $('#main').innerHTML = topbar(isToday ? `${greet}, ${U}` : niceDate(k), isToday ? niceDate(k) : (k < todayKey() ? 'Looking back' : 'Planning ahead'),
-    `<button class="icon-btn" id="remBtn" aria-label="Reminders">${ICON.bell}</button>`) + `
+  $('#main').innerHTML = topbar(isToday ? greet : niceDate(k), isToday ? `${niceDate(k)} · ${U[0].toUpperCase() + U.slice(1)}` : (k < todayKey() ? 'Looking back' : 'Planning ahead'),
+    `<button class="pill-btn" id="helpBtn" aria-label="How the app works">?</button><button class="pill-btn" id="remBtn" aria-label="Alerts and reminders">${ICON.bell}<span>Alerts</span></button>`) + `
   <div class="today">
     <section class="dialcol stack">
       <div class="dialwrap" id="dialwrap"><div class="dial3d">${dialSvg(plan, isToday)}
         <div class="dial-center">${cur ? `<span class="now-label">Now</span><span class="now-name">${esc(cur.b.name)}</span><span class="now-left">${dur(cur.left)} left</span>` : `<span class="now-label">${kindLabel}</span><span class="now-name">${fmt(plan.W)}</span><span class="now-left">wake up</span>`}</div></div>
       </div>
       <div class="daykind"><span class="pill">${kindLabel}</span><span class="pill">Wake ${fmt(plan.W)}</span><span class="pill">Bed ${fmt(plan.B)}</span></div>
+      ${legend(plan)}
       <div class="row between daynav"><button class="btn ghost sm" data-day="-1" aria-label="Previous day">‹ Prev</button>${isToday ? '' : '<button class="btn ghost sm" data-day="0">Today</button>'}<button class="btn ghost sm" data-day="1" aria-label="Next day">Next ›</button></div>
     </section>
     <section class="stack">
@@ -811,6 +835,7 @@ function renderToday() {
   $('#editToggle').onclick = () => { editMode = !editMode; buzz(10); renderToday(); };
   $('#editShifts').onclick = () => daySheet(k, renderToday);
   $('#remBtn').onclick = remindSheet;
+  $('#helpBtn').onclick = helpSheet;
   $('#addTask2') && ($('#addTask2').onclick = () => extraSheet(k));
   $$('[data-tile]').forEach(b => b.onclick = () => {
     buzz(8); const t = b.dataset.tile;
@@ -862,6 +887,7 @@ function blockSheet(k, b) {
   const extra = b.kind === 'comm' ? (() => { const due = peopleDue(); return due.length ? `<p><b>Due today:</b> ${due.map(p => esc(p.name)).join(', ')}</p>` : '<p class="muted">Nobody is due. Add people in You → People.</p>'; })()
     : b.kind === 'diet' ? (() => { const pl = (D.meals.plan[fromKey(k).getDay()] || {})[b.meal]; return pl ? `<p><b>Planned:</b> ${esc(pl)}</p>` : ''; })() : '';
   sheet(`<div class="stack"><div class="row"><span class="emo lg">${esc(b.icon)}</span><div><h2>${esc(b.name)}</h2><div class="muted">${fmt(b.start)} – ${fmt(b.end)} · ${dur(b.end - b.start)}</div></div></div>
+    ${(() => { const c = D.cats.find(c => c.id === b.cat); return c && c.desc ? `<p class="muted" style="margin:0">${esc(c.desc)}</p>` : ''; })()}
     ${extra}
     ${b.fixed ? '<p class="muted">This block comes from your shift. Change it in Work today.</p><button class="btn block" id="toShift">Change this day\'s shifts</button>' : `
     ${go ? `<button class="btn accent block" id="go">${go[0]}</button>` : ''}
@@ -880,6 +906,44 @@ function blockSheet(k, b) {
     q('#delx') && (q('#delx').onclick = () => { D.extras[k] = (D.extras[k] || []).filter(x => x.id !== b.extra); save(); closeSheet(); renderToday(); });
     q('#edit') && (q('#edit').onclick = () => { closeSheet(); catSheet(D.cats.find(c => c.id === b.cat)); });
   });
+}
+function libSheet(after) {
+  const have = () => new Set(D.cats.map(c => c.name.toLowerCase()));
+  sheet(`<div class="stack"><h2>Add a routine</h2><p class="muted small" style="margin:0">Pick as many as you like. You can change the time, length and days after adding.</p>
+    <button class="btn ghost block" id="own">Create your own routine</button>
+    ${ROUTINE_LIB.map(([g, items], gi) => `<div class="lib-group"><h3>${g}</h3>${items.map(([n, ic, col, mins, anc, kind, desc], i) => `<div class="lib-row" style="--c:${col}"><span class="lib-ico">${ic}</span><div class="lib-txt"><b>${esc(n)}</b><span class="small muted">${esc(desc)} · ${dur(mins)}</span></div><button class="chip lib-add" data-lib="${gi}.${i}" ${have().has(n.toLowerCase()) ? 'disabled aria-pressed="true"' : ''}>${have().has(n.toLowerCase()) ? 'Added' : 'Add'}</button></div>`).join('')}</div>`).join('')}
+    <button class="btn accent block" id="libDone">Done</button></div>`, el => {
+    $('#own', el).onclick = () => { closeSheet(); catSheet(null); };
+    $('#libDone', el).onclick = () => { closeSheet(); after && after(); };
+    $$('[data-lib]', el).forEach(b => b.onclick = () => {
+      const [gi, i] = b.dataset.lib.split('.').map(Number), [n, ic, col, mins, anc, kind, desc] = ROUTINE_LIB[gi][1][i];
+      D.cats.push({ id: uid(), name: n, icon: ic, color: col, mins, anchor: anc, prio: 2, kind, days: [0, 1, 2, 3, 4, 5, 6], on: true, split: kind === 'study' && mins > 60, desc });
+      save(); tick(); b.textContent = 'Added'; b.disabled = true; b.setAttribute('aria-pressed', 'true'); toast(`${n} added to your day`); after && after();
+    });
+  });
+}
+function helpSheet() {
+  sheet(`<div class="stack"><h2>How Dincharya works</h2>
+    <div class="help-row"><span class="help-ico">⭕</span><div><b>The ring is your 24 hours</b><p class="small muted">Midnight is at the top. The blue-grey part is sleep, coloured parts are work and routines, and the dot is the time now. The colour key sits under the ring.</p></div></div>
+    <div class="help-row"><span class="help-ico">✅</span><div><b>Tick blocks as you go</b><p class="small muted">Tap the circle on the right of a block when it's done. Tap the block itself for more options.</p></div></div>
+    <div class="help-row"><span class="help-ico">✏️</span><div><b>Edit plan</b><p class="small muted">Move a block, make it longer or shorter, or skip it, just for that day.</p></div></div>
+    <div class="help-row"><span class="help-ico">📅</span><div><b>Shifts tab</b><p class="small muted">Enter each job's shifts for the week. Everything else moves to fit around work and sleep.</p></div></div>
+    <div class="help-row"><span class="help-ico">🔔</span><div><b>Alerts</b><p class="small muted">Sounds when a block starts, and a button to add your week to your phone's calendar.</p></div></div>
+    <div class="help-row"><span class="help-ico">➕</span><div><b>Add routines</b><p class="small muted">You → Routine → Add a routine. Pick from gym, prayer, walking, language practice and more.</p></div></div>
+    <div class="help-row"><span class="help-ico">👤</span><div><b>Your letter, top right</b><p class="small muted">Opens your account: sign-in, face unlock, backup and lock.</p></div></div>
+    <button class="btn accent block" id="hOk">Got it</button></div>`, el => { $('#hOk', el).onclick = closeSheet; });
+}
+function legend(plan) {
+  const seen = new Map([['Sleep', 'var(--sleep)']]);
+  for (const b of plan.blocks) {
+    if (b.free) continue;
+    if (b.shift) seen.set(b.name.split(' · ')[0], b.color);
+    else if (b.work) seen.set('Travel & get ready', b.color);
+    else if (b.kind === 'diet') seen.set('Meals', b.color);
+    else if (b.cat) { const c = D.cats.find(x => x.id === b.cat); seen.set(c ? c.name : b.name, b.color); }
+    else seen.set(b.name, b.color);
+  }
+  return `<div class="legend" aria-label="Colour key">${[...seen].map(([n, c]) => `<span><i style="background:${c}"></i>${esc(n)}</span>`).join('')}</div>`;
 }
 async function remindSheet() {
   const s = D.settings, perm = 'Notification' in window ? Notification.permission : 'unsupported';
@@ -1242,7 +1306,7 @@ function routineView() {
   const s = D.settings;
   $('#ybody').innerHTML = `
     <div class="card stack"><h3>Your routines</h3><p class="muted small" style="margin:0">Tap a routine to change its length, time of day, colour, priority and days.</p>
-      ${D.cats.map(c => `<button class="list-row plain" data-cat="${c.id}" style="opacity:${c.on ? 1 : .5}"><span class="dot" style="background:${c.color};width:14px;height:14px"></span><span class="emo">${c.icon}</span><span style="flex:1"><b>${esc(c.name)}</b><br><span class="small muted">${c.kind === 'diet' ? `${c.mins} min per meal` : dur(c.mins)} · ${c.anchor === 'meal' ? 'Spread through the day' : ANCHORS[c.anchor]}${c.on ? '' : ' · off'}</span></span><span class="muted">›</span></button>`).join('')}
+      ${D.cats.map(c => `<button class="list-row plain" data-cat="${c.id}" style="opacity:${c.on ? 1 : .5}"><span class="dot" style="background:${c.color};width:14px;height:14px"></span><span class="emo">${c.icon}</span><span style="flex:1"><b>${esc(c.name)}</b>${c.desc ? `<br><span class="small">${esc(c.desc)}</span>` : ''}<br><span class="small muted">${c.kind === 'diet' ? `${c.mins} min per meal` : dur(c.mins)} · ${c.anchor === 'meal' ? 'Spread through the day' : ANCHORS[c.anchor]}${c.on ? '' : ' · off'}</span></span><span class="muted">›</span></button>`).join('')}
       <button class="btn ghost block" id="addCat">Add a routine</button></div>
     <div class="card stack"><h3>Sleep and work</h3><div class="grid2">
       <label class="field"><span>Sleep hours</span><input type="number" id="sh" min="5" max="10" step="0.5" value="${s.sleepHours}"></label>
@@ -1262,12 +1326,13 @@ function routineView() {
   $$('[data-th]').forEach(b => b.onclick = () => { s.theme = b.dataset.th; save(); applyTheme(); routineView(); });
   $$('[data-ac]').forEach(b => b.onclick = () => { s.accent = b.dataset.ac; save(); applyTheme(); routineView(); });
   $$('[data-cat]').forEach(b => b.onclick = () => catSheet(D.cats.find(c => c.id === b.dataset.cat)));
-  $('#addCat').onclick = () => catSheet(null);
+  $('#addCat').onclick = () => libSheet(routineView);
 }
 function catSheet(c) {
   const isNew = !c; c = c ? JSON.parse(JSON.stringify(c)) : { id: uid(), name: '', icon: '⭐', color: COLORS[6], mins: 20, anchor: 'any', prio: 2, kind: 'custom', days: [0, 1, 2, 3, 4, 5, 6], on: true, split: false };
   sheet(`<div class="stack"><h2>${isNew ? 'New routine' : 'Edit routine'}</h2>
     <div class="row"><label class="field" style="width:72px"><span>Icon</span><input type="text" id="ci" value="${esc(c.icon)}" maxlength="4" style="text-align:center;font-size:1.2rem"></label><label class="field" style="flex:1"><span>Name</span><input type="text" id="cn" value="${esc(c.name)}" maxlength="40" placeholder="e.g. Gym, Prayer, Walk"></label></div>
+    <label class="field"><span>What it's for (optional)</span><input type="text" id="cd" value="${esc(c.desc || '')}" maxlength="80" placeholder="e.g. Slow breathing to help me sleep"></label>
     <div class="grid2"><label class="field"><span>${c.kind === 'diet' ? 'Minutes per meal' : 'Minutes'}</span><input type="number" id="cmn" min="5" max="480" step="5" value="${c.mins}"></label>
     ${c.kind === 'diet' ? '<span></span>' : `<label class="field"><span>When</span><select id="ca">${Object.entries(ANCHORS).map(([v, l]) => `<option value="${v}" ${c.anchor === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>`}</div>
     ${c.kind === 'diet' ? '' : `<label class="field"><span>Type (links the routine to a screen)</span><select id="ck">${Object.entries(KINDS).filter(([v]) => v !== 'diet').map(([v, l]) => `<option value="${v}" ${c.kind === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>`}
@@ -1282,7 +1347,7 @@ function catSheet(c) {
     $$('[data-dd]', el).forEach(b => b.onclick = () => { const d = +b.dataset.dd; c.days = c.days.includes(d) ? c.days.filter(x => x !== d) : [...c.days, d]; b.setAttribute('aria-pressed', c.days.includes(d)); });
     $$('[data-cc]', el).forEach(b => b.onclick = () => { c.color = b.dataset.cc; $$('[data-cc]', el).forEach(x => x.setAttribute('aria-pressed', x === b)); });
     $('#ok', el).onclick = () => {
-      c.name = $('#cn', el).value.trim() || 'My routine'; c.icon = $('#ci', el).value.trim() || '⭐'; c.mins = Math.max(5, +$('#cmn', el).value || 20);
+      c.name = $('#cn', el).value.trim() || 'My routine'; c.desc = $('#cd', el).value.trim(); c.icon = $('#ci', el).value.trim() || '⭐'; c.mins = Math.max(5, +$('#cmn', el).value || 20);
       if ($('#ca', el)) c.anchor = $('#ca', el).value; if ($('#ck', el)) c.kind = $('#ck', el).value; if ($('#csp', el)) c.split = $('#csp', el).checked; c.on = $('#con', el).checked;
       const i = D.cats.findIndex(x => x.id === c.id); if (i >= 0) D.cats[i] = c; else D.cats.push(c);
       save(); closeSheet(); toast(isNew ? 'Routine added' : 'Routine saved'); render();
@@ -1303,6 +1368,7 @@ async function accountView() {
       ${rec.bio ? '<p class="muted small" style="margin:0">On for this device.</p><button class="btn ghost block" id="bioOff">Turn off</button>' : bio ? '<button class="face-btn light" id="bioOn">' + ICON.face + '<span><b>Turn on face or fingerprint unlock</b></span></button>' : '<p class="muted small" style="margin:0">Not available in this browser. Try it on your phone, or in a browser with Windows Hello or Touch ID.</p>'}</div>
     <div class="card stack"><h3>Change password</h3><input type="password" id="op" placeholder="Current password" autocomplete="current-password"><input type="password" id="np" placeholder="New password (8+ characters)" autocomplete="new-password"><div class="err" id="perr" style="color:var(--rhodo)"></div><button class="btn ghost block" id="chpw">Change password</button></div>
     <div class="card stack"><h3>Backup</h3><p class="small muted" style="margin:0">The backup includes your login, so you can restore it on another phone or browser from the sign-in screen.</p><div class="grid2"><button class="btn ghost" id="exp">Download backup</button><label class="btn ghost" style="cursor:pointer">Restore backup<input type="file" id="imp" accept="application/json,.json" hidden></label></div></div>
+    <button class="btn ghost block" id="lockNow">Lock now</button>
     <div class="grid2"><button class="btn block" id="out">Sign out</button><button class="btn danger block" id="delAcc">Delete profile</button></div>`;
   $('#remT').onchange = e => { if (e.target.checked) LS.set('dc:remember', { u: U, until: Date.now() + REMEMBER_DAYS * 864e5 }); else LS.del('dc:remember'); toast('Saved'); };
   $('#fo') && ($('#fo').onchange = e => { D.settings.faceOnOpen = e.target.checked; save(); });
@@ -1317,7 +1383,7 @@ async function accountView() {
   };
   $('#exp').onclick = () => { const acc = { ...users()[U] }; delete acc.bio; delete acc.fails; delete acc.lockUntil; const blob = new Blob([JSON.stringify({ app: 'dincharya', v: 2, user: U, account: acc, data: D }, null, 1)], { type: 'application/json' }); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `dincharya-${U}-${todayKey()}.json`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); };
   $('#imp').onchange = async e => { try { const j = JSON.parse(await e.target.files[0].text()); if (j.app !== 'dincharya' || !j.data) throw 0; if (!confirm('Replace this profile\'s plans with the backup?')) return; D = migrate(j.data); save(); toast('Backup restored'); render(); } catch { toast('That file is not a Dincharya backup'); } };
-  $('#out').onclick = () => lock(true);
+  $('#out').onclick = () => lock(true); $('#lockNow').onclick = () => lock(false);
   $('#delAcc').onclick = () => { if (!confirm(`Delete profile "${U}" and all its plans from this device? This cannot be undone.`)) return; const all = users(); delete all[U]; saveUsers(all); LS.del('dc:data:' + U); LS.del('dc:remember'); U = null; D = null; sessionStorage.removeItem('dc:session'); render(); };
 }
 

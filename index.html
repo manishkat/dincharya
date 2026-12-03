@@ -346,6 +346,25 @@ nav.tabs.hide{transform:translateY(calc(100% + 24px));opacity:0;pointer-events:n
 .wi{height:40px;line-height:40px;text-align:center;scroll-snap-align:center;font-family:var(--display);font-size:1.45rem;font-weight:600;color:var(--muted);font-variant-numeric:tabular-nums;backface-visibility:hidden;cursor:pointer;user-select:none}
 .wi.on{color:var(--text);font-weight:800}
 .wheel.ap .wi{font-size:1.15rem}
+/* ---------- round 2: clarity + library ---------- */
+.pill-btn{border:0;height:40px;min-width:40px;padding:0 12px;border-radius:999px;background:linear-gradient(180deg,var(--surface2),var(--surface));box-shadow:var(--lift),0 3px 0 var(--hair);display:inline-flex;align-items:center;gap:6px;font-weight:800;font-size:.85rem;color:var(--text)}
+.pill-btn svg{width:18px;height:18px}
+.pill-btn:active{transform:translateY(2px);box-shadow:var(--lift),0 1px 0 var(--hair)}
+.legend{display:flex;flex-wrap:wrap;gap:4px 12px;justify-content:center;font-size:.76rem;color:var(--muted)}
+.legend span{display:inline-flex;align-items:center;gap:5px}
+.legend i{width:10px;height:10px;border-radius:3px;display:inline-block}
+.lib-group>*+*{margin-top:6px}
+.lib-group h3{margin-top:4px}
+.lib-row{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:14px;background:var(--bg);box-shadow:var(--well),inset 3px 0 0 var(--c)}
+.lib-ico{font-size:1.5rem;width:34px;text-align:center;flex:none}
+.lib-txt{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.25}
+.lib-add{flex:none}
+.lib-add:disabled{opacity:.7}
+.help-row{display:flex;gap:12px;align-items:flex-start}
+.help-row p{margin:2px 0 0}
+.help-ico{font-size:1.4rem;width:32px;text-align:center;flex:none}
+.wheel{transform-style:flat}
+.wi{will-change:transform,opacity}
 </style>
 </head>
 <body>
