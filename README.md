@@ -13,11 +13,14 @@ Live app: https://manishkat.github.io/dincharya/
 - **Reminders:** a sound (bell, chime or ticking clock), a banner and a notification when a block starts while the app is open. Add your next 7 days to your phone's calendar so the alerts still ring when the app is closed.
 - **Shift-aware scheduler:** handles early, day, late and night shifts. After a night shift it moves your sleep and day to fit. It also keeps food light between midnight and 6 am (an optional setting).
 - **Fully customisable routines:** you set each routine's name, icon, colour, length and time of day (after waking, before work, after work, morning, afternoon, evening or before bed). You can also set its priority and days, and split long sessions into parts.
-- **Meditation:** guided breathing (box, 4-7-8 and even breathing) with an animated breath orb, a bell, and a 66-day habit journey.
+- **Meditation:** six breathing patterns with an animated breath orb, six guided sessions that can be read aloud (before a shift, letting work go, body scan, kindness, sleep), an optional interval bell, and a 66-day habit journey.
+- **Background sounds:** rain, ocean, wind, campfire, an Om drone and soft noise, made live in the browser, for meditation and study.
+- **Gym:** pick a ready plan (body-part split, strength and conditioning, push/pull/legs or full body) or build your own week. Log weight and reps for each set, see last time's numbers and your best, and a rest timer starts after every set.
 - **Study:** focus timer with breaks, plus time tracked per subject.
-- **Meals:** meal times worked out from your shift, a weekly menu and a water tracker.
+- **Meals:** meal times worked out from your shift, a weekly menu and a water tracker. Log what you ate straight from the Today screen.
 - **Journal:** mood, three good things and a daily prompt. It saves as you type.
-- **Reading and people:** book progress, plus reminders for who to contact and when.
+- **Reading:** book progress, logged straight from the Today screen.
+- **People:** one-tap call, text or WhatsApp, reminders for who to contact and when, and birthdays with an alert on the day (also added to your phone calendar).
 - **Progress:** completion chart, meditation minutes, and streaks where missing one day doesn't break them.
 
 ## Login and security

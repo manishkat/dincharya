@@ -48,7 +48,7 @@ const ANCHORS = {
   wake: 'Right after waking', preShift: 'Before work', postShift: 'After work', morning: 'Morning', afternoon: 'Afternoon',
   evening: 'Evening', any: 'Any free time', bed: 'Before bed',
 };
-const KINDS = { meditation: 'Meditation', study: 'Study', diet: 'Meals', journal: 'Journal', reading: 'Reading', comm: 'Calls & messages', custom: 'Other' };
+const KINDS = { meditation: 'Meditation', study: 'Study', diet: 'Meals', journal: 'Journal', reading: 'Reading', comm: 'Calls & messages', gym: 'Gym workout', custom: 'Other' };
 const PROMPTS = [
   'What took most of your energy today, and was it worth it?', 'What is one thing you want to do better tomorrow?',
   'Who made your day easier? Did you tell them?', 'What did you learn today, at work or in study?',
@@ -76,7 +76,7 @@ function defaults() {
     v: 2,
     settings: {
       sleepHours: 7.5, wake: '06:30', commute: 20, ready: 20, theme: 'auto', accent: '#F2A541', lockMins: 0,
-      waterGoal: 8, avoidNight: true, faceOnOpen: true,
+      waterGoal: 8, avoidNight: true, faceOnOpen: true, ambient: 'off', ambVol: 0.6, voice: true,
       remindOn: true, remindSound: 'bell', remindLead: 0, remindShift: true,
       jobs: [{ id: 'work', name: 'Work', color: '#C8414B' }],
       presets: [
@@ -98,7 +98,7 @@ function defaults() {
     ],
     overrides: {}, done: {}, skip: {}, moves: {}, extras: {},
     med: [], study: { subjects: [{ id: 's1', name: 'My unit', color: '#3F74B0' }], log: [] },
-    meals: { plan: {}, water: {} },
+    meals: { plan: {}, water: {}, log: {} }, gym: { plan: {}, log: {}, rest: 90 },
     journal: {}, books: [], readLog: [], people: [],
     onboarded: false,
   };
@@ -110,7 +110,7 @@ const ROUTINE_DESC = {
 };
 const ROUTINE_LIB = [
   ['Mind', [['Meditation', '🧘', '#7C6BD6', 10, 'wake', 'meditation', 'Sit quietly and follow your breath'], ['Bedtime breathing', '🌙', '#7C6BD6', 5, 'bed', 'meditation', 'Slow breathing to help you fall asleep'], ['Prayer or puja', '🙏', '#F2A541', 15, 'wake', 'custom', 'Time for prayer, puja or quiet reflection'], ['Yoga', '🧎', '#2A9D8F', 20, 'morning', 'custom', 'Gentle stretching and breathing'], ['Gratitude', '💛', '#D4699A', 5, 'bed', 'journal', 'Write three things you are thankful for']]],
-  ['Body', [['Gym workout', '🏋️', '#C8414B', 60, 'afternoon', 'custom', 'Strength training at the gym'], ['Walk', '🚶', '#4E8A62', 30, 'evening', 'custom', 'A walk outside to move and reset'], ['Run', '🏃', '#E07A3F', 30, 'morning', 'custom', 'A run or jog'], ['Stretching', '🤸', '#2A9D8F', 10, 'bed', 'custom', 'Loosen up after work'], ['Sport or football', '⚽', '#4E8A62', 90, 'evening', 'custom', 'Training or a match'], ['Skincare', '🧴', '#D4699A', 10, 'bed', 'custom', 'Wash and look after your skin']]],
+  ['Body', [['Gym workout', '🏋️', '#C8414B', 60, 'afternoon', 'gym', 'Strength training at the gym'], ['Walk', '🚶', '#4E8A62', 30, 'evening', 'custom', 'A walk outside to move and reset'], ['Run', '🏃', '#E07A3F', 30, 'morning', 'custom', 'A run or jog'], ['Stretching', '🤸', '#2A9D8F', 10, 'bed', 'custom', 'Loosen up after work'], ['Sport or football', '⚽', '#4E8A62', 90, 'evening', 'custom', 'Training or a match'], ['Skincare', '🧴', '#D4699A', 10, 'bed', 'custom', 'Wash and look after your skin']]],
   ['Learn', [['Study', '📘', '#3F74B0', 90, 'any', 'study', 'Focused study blocks'], ['Reading', '📖', '#B98A5A', 20, 'bed', 'reading', 'Read a few pages of your book'], ['Language practice', '🗣️', '#3F74B0', 15, 'any', 'study', 'Practise a language, for example on Duolingo'], ['Online course', '💻', '#3F74B0', 45, 'any', 'study', 'Work through a course or certificate'], ['Coding practice', '⌨️', '#5B6177', 45, 'any', 'study', 'Build or practise code']]],
   ['Home', [['Cook', '🍳', '#E07A3F', 45, 'evening', 'custom', 'Cook a meal or prep food for the week'], ['Tidy up', '🧹', '#5B6177', 15, 'evening', 'custom', 'A quick clean of your space'], ['Laundry', '🧺', '#5B6177', 30, 'any', 'custom', 'Wash, dry and fold'], ['Grocery shopping', '🛒', '#4E8A62', 45, 'any', 'custom', 'Shop for the week']]],
   ['People', [['Calls & messages', '💬', '#2A9D8F', 20, 'postShift', 'comm', 'Call or message family and friends'], ['Family call', '📞', '#2A9D8F', 30, 'evening', 'comm', 'A longer call with family'], ['Partner time', '❤️', '#C8414B', 60, 'evening', 'custom', 'Time together, phones away']]],
@@ -125,7 +125,8 @@ function migrate(d) { // upgrade data saved by older versions
   for (let i = 0; i < 7; i++) { const v = s.pattern[i]; s.pattern[i] = Array.isArray(v) ? v : v ? [v] : []; }
   for (const k in d.overrides) { const o = d.overrides[k]; if (o && !o.off && !o.shifts) d.overrides[k] = { shifts: [{ job: s.jobs[0].id, name: o.name || 'Shift', start: o.start, end: o.end }] }; }
   d.cats.forEach(c => { if (c.id === 'med-pm' && c.name === 'Wind-down breathing') c.name = 'Bedtime breathing'; if (c.desc == null && ROUTINE_DESC[c.id]) c.desc = ROUTINE_DESC[c.id]; });
-  d.moves = d.moves || {}; d.extras = d.extras || {}; d.v = 2;
+  d.moves = d.moves || {}; d.extras = d.extras || {}; d.meals.log = d.meals.log || {}; d.gym = d.gym || { plan: {}, log: {}, rest: 90 };
+  d.cats.forEach(c => { if (c.kind === 'custom' && /^gym/i.test(c.name)) c.kind = 'gym'; }); d.v = 3;
   return d;
 }
 
@@ -475,6 +476,7 @@ const fired = new Set();
 function reminderCheck() {
   if (!U || !D || !D.settings.remindOn) return;
   const k = todayKey(), n = nowMin(), lead = +D.settings.remindLead || 0;
+  if (n >= 480 && !fired.has('bd' + k)) { fired.add('bd' + k); const bd = bdaysSoon(k, 0); if (bd.length && LS.get('dc:bdseen:' + U, '') !== k) { LS.set('dc:bdseen:' + U, k); playSound(D.settings.remindSound); banner(`🎂 ${bd.map(p => p.name).join(', ')}`, 'Birthday today. Call or send a message.'); } }
   for (const kk of [addDays(k, -1), k]) {
     const off = kk === k ? 0 : -1440, plan = buildDay(kk);
     for (const b of plan.blocks) {
@@ -516,6 +518,8 @@ function icsFor(days) { // calendar file with an alert on each block, so the pho
         'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${escI(b.name)}`, `TRIGGER:-PT${lead}M`, 'END:VALARM', 'END:VEVENT');
     }
   }
+  for (const p of D.people.filter(p => p.bday)) { const d = fromKey(addDays(todayKey(), nextBday(p))), ds = `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}`;
+    L.push('BEGIN:VEVENT', `UID:bday-${p.id}@dincharya`, `DTSTAMP:${stamp}`, `DTSTART;VALUE=DATE:${ds}`, 'RRULE:FREQ=YEARLY', `SUMMARY:${escI('🎂 ' + p.name + "'s birthday")}`, 'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${escI(p.name + "'s birthday")}`, 'TRIGGER:PT9H', 'END:VALARM', 'END:VEVENT'); }
   L.push('END:VCALENDAR'); return L.join('\r\n');
 }
 function downloadIcs() {
@@ -537,7 +541,7 @@ function sheet(html, onMount, onClose, stack) {
   s.addEventListener('click', e => { if (e.target === s) closeOne(s); });
   document.body.appendChild(s); onMount && onMount(s.firstElementChild);
   bindTimeBtns(s);
-  if (!stack) { const f = s.querySelector('input:not([type=checkbox]):not([type=color]),textarea'); f && f.focus({ preventScroll: true }); }
+  if (!stack && !s.querySelector('[data-nofocus]')) { const f = s.querySelector('input:not([type=checkbox]):not([type=color]),textarea'); f && f.focus({ preventScroll: true }); }
   return s;
 }
 const closeOne = s => { const c = s._onClose; s._onClose = null; s.remove(); c && c(); };
@@ -547,6 +551,7 @@ addEventListener('keydown', e => { if (e.key === 'Escape') { const all = $$('.sc
 function render() {
   if (!U) return renderAuth();
   if (!D.onboarded) return renderOnboarding();
+  if (tab !== 'focus' && !timer.running) ambStop();
   applyTheme();
   const tabs = [['today', 'Today'], ['week', 'Shifts'], ['focus', 'Focus'], ['journal', 'Journal'], ['you', 'You']];
   app().innerHTML = `<main class="shell" id="main"></main>
@@ -784,14 +789,14 @@ function currentBlock(plan) {
   return null;
 }
 function renderToday() {
-  const k = viewDay || todayKey(), isToday = k === todayKey(), plan = buildDay(k), done = D.done[k] || {};
+  const k = viewDay || todayKey(), isToday = k === todayKey(), plan = buildDay(k), done = D.done[k] || {}, mlog = D.meals.log[k] || {}, gp = (p => p && p.ex.length ? p : null)(D.gym.plan[fromKey(k).getDay()]);
   const tasks = plan.blocks.filter(b => !b.fixed && !b.free && !b.skipped);
   const nd = tasks.filter(b => done[b.key]).length;
   const cur = isToday ? currentBlock(plan) : null;
   const kindLabel = { off: 'Day off', early: 'Early shift', day: 'Day shift', late: 'Late shift', night: 'Night shift', multi: `${plan.shifts.length} jobs` }[plan.kind];
   const hr = new Date().getHours(), greet = hr < 12 ? 'Good morning' : hr < 18 ? 'Good afternoon' : 'Good evening';
   const pct = tasks.length ? Math.round(nd / tasks.length * 100) : 0;
-  const tiles = [['meditate', '🧘', 'Meditate'], ['study', '📘', 'Study'], ['meals', '🍲', 'Meals'], ['journal', '✍️', 'Journal'], ['add', '➕', 'Add task']];
+  const tiles = [['meditate', '🧘', 'Meditate'], ['study', '📘', 'Study'], ['gym', '🏋️', 'Gym'], ['meals', '🍲', 'Meals'], ['journal', '✍️', 'Journal'], ['add', '➕', 'Add task']];
   $('#main').innerHTML = topbar(isToday ? greet : niceDate(k), isToday ? `${niceDate(k)} · ${U[0].toUpperCase() + U.slice(1)}` : (k < todayKey() ? 'Looking back' : 'Planning ahead'),
     `<button class="pill-btn" id="helpBtn" aria-label="How the app works">?</button><button class="pill-btn" id="remBtn" aria-label="Alerts and reminders">${ICON.bell}<span>Alerts</span></button>`) + `
   <div class="today">
@@ -811,13 +816,14 @@ function renderToday() {
         <button class="btn ${editMode ? 'accent' : 'ghost'} sm" id="editToggle" aria-pressed="${editMode}">${editMode ? 'Done editing' : 'Edit plan'}</button></div>
       ${editMode ? '<div class="note">Edit plan is on. Tap a time to move a block, use − and + to change its length, or skip it for today.</div>' : ''}
       ${plan.notes.map(n => `<div class="note">${esc(n)}</div>`).join('')}
+      ${bdaysSoon(k, 1).map(p => { const n = nextBday(p, k); return `<div class="note bday-note"><span>🎂 ${n ? 'Tomorrow is' : 'Today is'} ${esc(p.name)}'s birthday</span>${n ? '' : `<span class="ct-row">${contactBtns(p)}</span>`}</div>`; }).join('')}
       <ol class="timeline ${editMode ? 'editing' : ''}">
         ${plan.blocks.map(b => {
           const isNow = cur && cur.b.key === b.key, d = !!done[b.key], editable = editMode && !b.fixed && !b.free;
           return `<li class="tblock ${b.fixed ? 'fixed' : ''} ${b.free ? 'free' : ''} ${isNow ? 'is-now' : ''} ${d ? 'is-done' : ''} ${b.skipped ? 'is-skip' : ''}" style="--c:${b.color}" data-key="${esc(b.key)}">
             ${editable ? `<button class="t t-edit" data-mv="${esc(b.key)}" aria-label="Move ${esc(b.name)}">${fmt(b.start)}</button>` : `<span class="t">${fmt(b.start)}</span>`}<span class="bar"></span>
-            <div class="body"><div class="n">${b.free ? '' : esc(b.icon) + ' '}${esc(b.name)}</div><div class="m">${dur(b.end - b.start)}${b.inside ? ' · during your shift' : ''}${b.moved ? ' · moved' : ''}${b.skipped ? ' · skipped' : ''}${isNow ? ' · now' : ''}</div>
-            ${editable ? `<div class="edit-row"><button class="mini" data-len="${esc(b.key)}" data-d="-5" aria-label="Shorter">−</button><button class="mini" data-len="${esc(b.key)}" data-d="5" aria-label="Longer">+</button><button class="mini wide" data-sk="${esc(b.key)}">${b.skipped ? 'Bring back' : 'Skip'}</button>${b.moved || b.extra ? `<button class="mini wide" data-rs="${esc(b.key)}">${b.extra ? 'Delete' : 'Reset'}</button>` : ''}</div>` : ''}</div>
+            <div class="body"><div class="n">${b.free ? '' : esc(b.icon) + ' '}${esc(b.name)}</div><div class="m">${dur(b.end - b.start)}${b.inside ? ' · during your shift' : ''}${b.kind === 'diet' && mlog[b.meal] && mlog[b.meal] !== 'Ate' ? ' · ' + esc(mlog[b.meal]) : ''}${b.kind === 'gym' && gp ? ' · ' + esc(gp.name) : ''}${b.moved ? ' · moved' : ''}${b.skipped ? ' · skipped' : ''}${isNow ? ' · now' : ''}</div>
+            ${editable ? `<div class="edit-row"><button class="mini" data-len="${esc(b.key)}" data-d="-5" aria-label="Shorter">−</button><button class="mini" data-len="${esc(b.key)}" data-d="5" aria-label="Longer">+</button><button class="mini wide" data-sk="${esc(b.key)}">${b.skipped ? 'Bring back' : 'Skip'}</button>${b.moved || b.extra ? `<button class="mini wide" data-rs="${esc(b.key)}">${b.extra ? 'Delete' : 'Reset'}</button>` : ''}</div>` : ''}${!editMode && !b.skipped && !d && ['diet', 'reading', 'gym'].includes(b.kind) ? `<div class="edit-row"><button class="mini wide qlog" data-qlog="${esc(b.key)}">${{ diet: 'Log meal', reading: 'Log pages', gym: 'Start workout' }[b.kind]}</button></div>` : ''}</div>
             ${b.fixed || b.free ? '<span></span>' : `<button class="check" role="checkbox" aria-checked="${d}" aria-label="Mark ${esc(b.name)} done" data-check="${esc(b.key)}">${ICON.check}</button>`}
           </li>`; }).join('')}
         <li class="tblock fixed" style="--c:var(--sleep)"><span class="t">${fmt(plan.B)}</span><span class="bar"></span><div class="body"><div class="n">😴 Sleep</div><div class="m">${dur(plan.W + 1440 - plan.B)} · until ${fmt(plan.W + 1440)}</div></div><span></span></li>
@@ -837,9 +843,11 @@ function renderToday() {
   $('#remBtn').onclick = remindSheet;
   $('#helpBtn').onclick = helpSheet;
   $('#addTask2') && ($('#addTask2').onclick = () => extraSheet(k));
+  $$('[data-qlog]').forEach(x => x.onclick = e => { e.stopPropagation(); const bl = plan.blocks.find(y => y.key === x.dataset.qlog); if (bl.kind === 'gym') { tab = 'focus'; focusMode = 'gym'; gymDay = null; render(); scrollTo(0, 0); } else (bl.kind === 'diet' ? mealLogSheet : readLogSheet)(k, bl, renderToday); });
+  bindContact($('#main'), renderToday);
   $$('[data-tile]').forEach(b => b.onclick = () => {
     buzz(8); const t = b.dataset.tile;
-    if (t === 'meditate') { tab = 'focus'; focusMode = 'meditate'; } else if (t === 'study') { tab = 'focus'; focusMode = 'study'; }
+    if (t === 'meditate') { tab = 'focus'; focusMode = 'meditate'; } else if (t === 'study') { tab = 'focus'; focusMode = 'study'; } else if (t === 'gym') { tab = 'focus'; focusMode = 'gym'; gymDay = null; }
     else if (t === 'meals') { tab = 'you'; youTab = 'meals'; } else if (t === 'journal') { tab = 'journal'; jDay = isToday ? null : k; } else return extraSheet(k);
     render(); scrollTo(0, 0);
   });
@@ -882,10 +890,11 @@ function extraSheet(k, x) {
 function blockSheet(k, b) {
   const d = !!(D.done[k] || {})[b.key];
   const go = { meditation: ['Start meditation', () => { tab = 'focus'; focusMode = 'meditate'; }], study: ['Start a focus session', () => { tab = 'focus'; focusMode = 'study'; }],
-    journal: ['Open journal', () => { tab = 'journal'; jDay = k; }], reading: ['Open reading', () => { tab = 'you'; youTab = 'reading'; }],
-    comm: ['See who to contact', () => { tab = 'you'; youTab = 'people'; }], diet: ['Open meals', () => { tab = 'you'; youTab = 'meals'; }] }[b.kind];
-  const extra = b.kind === 'comm' ? (() => { const due = peopleDue(); return due.length ? `<p><b>Due today:</b> ${due.map(p => esc(p.name)).join(', ')}</p>` : '<p class="muted">Nobody is due. Add people in You → People.</p>'; })()
-    : b.kind === 'diet' ? (() => { const pl = (D.meals.plan[fromKey(k).getDay()] || {})[b.meal]; return pl ? `<p><b>Planned:</b> ${esc(pl)}</p>` : ''; })() : '';
+    journal: ['Open journal', () => { tab = 'journal'; jDay = k; }], reading: ['Log pages', () => readLogSheet(k, b, renderToday)],
+    comm: ['See who to contact', () => { tab = 'you'; youTab = 'people'; }], diet: ['Log what you ate', () => mealLogSheet(k, b, renderToday)], gym: ['Start workout', () => { tab = 'focus'; focusMode = 'gym'; gymDay = null; }] }[b.kind];
+  const extra = b.kind === 'comm' ? (() => { const due = peopleDue(), bd = bdaysSoon(k, 0), all = [...new Set([...bd, ...due])]; return bd.map(p => `<div class="note">🎂 ${esc(p.name)}'s birthday today</div>`).join('') + (all.length ? all.map(p => `<div class="person"><b>${esc(p.name)}</b><div class="ct-row">${contactBtns(p)}<button class="mini wide" data-ct="${p.id}">Mark done</button></div></div>`).join('') : '<p class="muted">Nobody is due. Add people in You → People.</p>'); })()
+    : b.kind === 'diet' ? (() => { const pl = (D.meals.plan[fromKey(k).getDay()] || {})[b.meal]; const ate = (D.meals.log[k] || {})[b.meal]; return (pl ? `<p><b>Planned:</b> ${esc(pl)}</p>` : '') + (ate && ate !== 'Ate' ? `<p><b>You ate:</b> ${esc(ate)}</p>` : ''); })()
+    : b.kind === 'gym' ? (() => { const g = D.gym.plan[fromKey(k).getDay()]; return g && g.ex.length ? `<p><b>${esc(g.name)}:</b> ${g.ex.map(e => esc(e.name)).join(', ')}</p>` : '<p class="muted">No workout planned for this day yet. Set up your gym week in Focus → Gym.</p>'; })() : '';
   sheet(`<div class="stack"><div class="row"><span class="emo lg">${esc(b.icon)}</span><div><h2>${esc(b.name)}</h2><div class="muted">${fmt(b.start)} – ${fmt(b.end)} · ${dur(b.end - b.start)}</div></div></div>
     ${(() => { const c = D.cats.find(c => c.id === b.cat); return c && c.desc ? `<p class="muted" style="margin:0">${esc(c.desc)}</p>` : ''; })()}
     ${extra}
@@ -896,6 +905,7 @@ function blockSheet(k, b) {
     ${b.moved ? '<button class="btn ghost block" id="reset">Put back where the planner had it</button>' : ''}
     ${b.extra ? '<button class="btn danger block" id="delx">Delete this task</button>' : '<button class="btn ghost block" id="edit">Edit this routine for every day</button>'}`}</div>`, el => {
     const q = s => $(s, el);
+    bindContact(el, () => {}); $$('[data-ct]', el).forEach(x => x.onclick = () => { contacted(x.dataset.ct); x.textContent = 'Done'; x.disabled = true; });
     q('#toShift') && (q('#toShift').onclick = () => { closeSheet(); daySheet(k, renderToday); });
     q('#go') && (q('#go').onclick = () => { closeSheet(); go[1](); render(); });
     q('#done') && (q('#done').onclick = () => { D.done[k] = D.done[k] || {}; if (d) delete D.done[k][b.key]; else D.done[k][b.key] = true; save(); closeSheet(); renderToday(); });
@@ -929,6 +939,8 @@ function helpSheet() {
     <div class="help-row"><span class="help-ico">✏️</span><div><b>Edit plan</b><p class="small muted">Move a block, make it longer or shorter, or skip it, just for that day.</p></div></div>
     <div class="help-row"><span class="help-ico">📅</span><div><b>Shifts tab</b><p class="small muted">Enter each job's shifts for the week. Everything else moves to fit around work and sleep.</p></div></div>
     <div class="help-row"><span class="help-ico">🔔</span><div><b>Alerts</b><p class="small muted">Sounds when a block starts, and a button to add your week to your phone's calendar.</p></div></div>
+    <div class="help-row"><span class="help-ico">🏋️</span><div><b>Gym</b><p class="small muted">Focus → Gym. Pick a plan, tick each set and a rest timer starts. Last time's weights show as hints.</p></div></div>
+    <div class="help-row"><span class="help-ico">🍲</span><div><b>Log right from Today</b><p class="small muted">Meal and reading blocks have a Log button, so you don't need to leave the home screen.</p></div></div>
     <div class="help-row"><span class="help-ico">➕</span><div><b>Add routines</b><p class="small muted">You → Routine → Add a routine. Pick from gym, prayer, walking, language practice and more.</p></div></div>
     <div class="help-row"><span class="help-ico">👤</span><div><b>Your letter, top right</b><p class="small muted">Opens your account: sign-in, face unlock, backup and lock.</p></div></div>
     <button class="btn accent block" id="hOk">Got it</button></div>`, el => { $('#hOk', el).onclick = closeSheet; });
@@ -1094,11 +1106,52 @@ const PATTERNS = {
   box: { name: 'Box 4-4-4-4', steps: [['Breathe in', 4, 1], ['Hold', 4, 1], ['Breathe out', 4, 0], ['Hold', 4, 0]], about: 'Steady and calming. Good before a shift.' },
   calm: { name: '4-7-8', steps: [['Breathe in', 4, 1], ['Hold', 7, 1], ['Breathe out', 8, 0]], about: 'Long out-breath. Good before sleep.' },
   even: { name: 'Even 5.5', steps: [['Breathe in', 5.5, 1], ['Breathe out', 5.5, 0]], about: 'About 5–6 breaths a minute. Easy to keep up.' },
+  sigh: { name: 'Calming sigh', steps: [['Breathe in', 2, 1], ['Top up', 1, 1], ['Long breath out', 6, 0]], about: 'Two breaths in through the nose, then one long breath out. Fast calm after a busy shift.' },
+  wake: { name: 'Wake-up', steps: [['Breathe in', 3, 1], ['Breathe out', 2, 0]], about: 'A quicker rhythm to wake you up before an early start.' },
   silent: { name: 'Silent timer', steps: [], about: 'Just a timer and a bell. Follow your own breath.' },
 };
+const GUIDED = {
+  reset: { name: 'Quick reset', mins: 3, icon: '⏱️', about: 'Three minutes to settle between tasks.', cues: [
+    [0, 'Sit comfortably and let your shoulders drop.'], [12, 'Close your eyes, or rest them on one spot.'], [25, 'Breathe in through your nose, and slowly out.'],
+    [45, 'Notice your feet on the floor.'], [70, 'Notice your hands. Let them feel heavy.'], [95, 'If your mind wanders, that is normal. Come back to the breath.'],
+    [130, 'Take three slow breaths. In, and out.'], [165, 'Open your eyes when you are ready.']] },
+  preshift: { name: 'Before a shift', mins: 5, icon: '🧺', about: 'Arrive calm and clear before work starts.', cues: [
+    [0, 'Stand or sit tall. Feel your feet on the ground.'], [15, 'Breathe in for four, and out for six.'], [40, 'Let your jaw and shoulders soften.'],
+    [70, 'Think about the shift ahead. Just notice it, without worrying.'], [105, 'Pick one word for today. Steady, kind, or focused.'],
+    [140, 'Breathe in that word. Breathe out any rush.'], [185, 'Picture yourself moving through the shift calmly.'], [230, 'One more deep breath. Then begin.']] },
+  postwork: { name: 'Let work go', mins: 8, icon: '🌇', about: 'Leave the shift behind before the rest of your day.', cues: [
+    [0, 'Sit down and let your body be still.'], [15, 'The shift is finished. You can put it down now.'], [40, 'Breathe out slowly, longer than you breathe in.'],
+    [80, 'Notice where you feel tired. Your feet, your back, your arms.'], [125, 'Breathe into that place, and let it loosen.'],
+    [175, 'If a moment from work comes back, name it, and let it pass like a car going by.'], [240, 'Think of one thing that went well today.'],
+    [300, 'Now think of what you will enjoy this evening.'], [360, 'Breathe in, and slowly out. Work stays at work.'], [440, 'Gently open your eyes.']] },
+  body: { name: 'Body scan', mins: 10, icon: '🧍', about: 'Relax your body from head to toe.', cues: [
+    [0, 'Lie down or sit back. Close your eyes.'], [20, 'Bring your attention to the top of your head.'], [55, 'Relax your forehead, your eyes, your jaw.'],
+    [100, 'Move down to your neck and shoulders. Let them drop.'], [150, 'Feel your arms, all the way to your fingertips.'], [200, 'Notice your chest rising and falling.'],
+    [250, 'Let your belly be soft.'], [300, 'Feel your lower back, and let it settle.'], [350, 'Move down through your hips and legs.'],
+    [410, 'Feel your knees, your calves, your ankles.'], [460, 'Now your feet, and each toe.'], [520, 'Feel your whole body, resting.'], [580, 'Take a deep breath, and slowly come back.']] },
+  kind: { name: 'Kindness', mins: 7, icon: '💛', about: 'Send good wishes to yourself and others.', cues: [
+    [0, 'Sit comfortably and breathe gently.'], [20, 'Think of yourself. Silently say: may I be well, may I be happy.'],
+    [80, 'Think of someone you love. May you be well, may you be happy.'], [150, 'Think of someone at work. May you be well, may you be happy.'],
+    [220, 'Think of family far away. May you be safe, may you be at peace.'], [290, 'Think of someone you find difficult. May you be well too.'],
+    [350, 'Now everyone, everywhere. May all beings be happy.'], [400, 'Rest here for a moment, then open your eyes.']] },
+  sleep: { name: 'Sleep wind-down', mins: 10, icon: '🌙', about: 'Slow everything down before bed.', cues: [
+    [0, 'Lie down and get comfortable.'], [20, 'Let the day go. There is nothing more to do now.'], [50, 'Breathe in for four, and out for eight.'],
+    [100, 'Feel the bed holding you. You can let go of your weight.'], [160, 'Relax your face. Let your eyes be heavy.'],
+    [220, 'With each breath out, sink a little deeper.'], [300, 'If thoughts come, let them float away.'],
+    [380, 'Count your breaths backwards from ten.'], [470, 'Keep breathing slowly. Let sleep come when it is ready.']] },
+};
 const timer = { running: false, end: 0, left: 0, total: 0, iv: null, breathT: null, mode: null };
-function stopTimers() { clearInterval(timer.iv); clearTimeout(timer.breathT); timer.running = false; }
-let medSel = { pat: 'box', mins: 10 }, studySel = { subj: null, mins: 25, brk: 5 };
+function stopTimers() { clearInterval(timer.iv); clearTimeout(timer.breathT); timer.running = false; ambStop(); try { speechSynthesis.cancel(); } catch {} }
+let medSel = { type: 'breath', pat: 'box', mins: 10, guided: 'reset', ivBell: 0 }, studySel = { subj: null, mins: 25, brk: 5 };
+function speak(t) {
+  if (D.settings.voice === false || !('speechSynthesis' in window)) return;
+  try {
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(t); u.rate = .85; u.pitch = .95;
+    const v = speechSynthesis.getVoices().find(v => /^en[-_](AU|GB|IN)/i.test(v.lang)); if (v) u.voice = v;
+    speechSynthesis.speak(u);
+  } catch {}
+}
 function habitDays(kind) { // distinct days with a completed session (meditation) – counts toward the 66-day journey
   if (kind === 'meditation') return new Set(D.med.map(m => m.date)).size;
   return 0;
@@ -1109,81 +1162,170 @@ function streak(test) { // consecutive days ending today/yesterday; one missed d
   return n;
 }
 function renderFocus() {
-  $('#main').innerHTML = topbar('Focus', focusMode === 'meditate' ? 'Breathe, then begin' : 'One subject at a time') + `
+  const sub = { meditate: 'Breathe, then begin', study: 'One subject at a time', gym: 'Your training week' }[focusMode];
+  $('#main').innerHTML = topbar('Focus', sub) + `
   <div class="stack" style="max-width:640px;margin:0 auto">
-    <div class="seg" role="group"><button data-fm="meditate" aria-pressed="${focusMode === 'meditate'}">Meditate</button><button data-fm="study" aria-pressed="${focusMode === 'study'}">Study</button></div>
-    <div id="focusBody"></div></div>`;
+    <div class="seg" role="group"><button data-fm="meditate" aria-pressed="${focusMode === 'meditate'}">Meditate</button><button data-fm="study" aria-pressed="${focusMode === 'study'}">Study</button><button data-fm="gym" aria-pressed="${focusMode === 'gym'}">Gym</button></div>
+    <div id="focusBody" class="stack"></div></div>`;
   bindLock($('#main'));
-  $$('[data-fm]').forEach(b => b.onclick = () => { if (timer.running && !confirmStop()) return; focusMode = b.dataset.fm; renderFocus(); });
-  focusMode === 'meditate' ? meditateView() : studyView();
+  $$('[data-fm]').forEach(b => b.onclick = () => {
+    if (b.dataset.fm === focusMode) return;
+    if (timer.running && !confirmStop()) return;
+    if (!timer.running) { timer.left = 0; timer.total = 0; timer.mode = null; }
+    focusMode = b.dataset.fm; renderFocus();
+  });
+  ({ meditate: meditateView, study: studyView, gym: gymView })[focusMode]();
 }
-function confirmStop() { if (confirm('A session is running. Stop it?')) { stopTimers(); return true; } return false; }
+function confirmStop() { if (confirm('A session is running. Stop it?')) { stopTimers(); timer.mode = null; timer.left = 0; return true; } return false; }
 function journeyRing(n) {
   const p = Math.min(1, n / 66), r = 26, c = 2 * Math.PI * r;
   return `<svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="${r}" fill="none" stroke="var(--track)" stroke-width="7"/><circle cx="32" cy="32" r="${r}" fill="none" stroke="var(--accent)" stroke-width="7" stroke-linecap="round" stroke-dasharray="${c * p} ${c}" transform="rotate(-90 32 32)"/><text x="32" y="37" text-anchor="middle" font-size="15" font-weight="800" fill="var(--text)" font-family="var(--display)">${n}</text></svg>`;
 }
+/* ---------- background sounds, made live in the browser (no downloads) ---------- */
+const AMBIENT = { off: ['Off', '🔇'], rain: ['Rain', '🌧️'], ocean: ['Ocean', '🌊'], wind: ['Wind', '🍃'], fire: ['Campfire', '🔥'], om: ['Om drone', '🕉️'], brown: ['Soft noise', '☁️'] };
+const amb = { stop: null, out: null };
+function noiseLoop(c, color) { // seamless 6-second loop of brown (deep) or pink (soft) noise
+  const n = Math.floor(c.sampleRate * 6), f = Math.floor(c.sampleRate * .3), tmp = new Float32Array(n + f);
+  let last = 0, b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
+  for (let i = 0; i < n + f; i++) {
+    const w = Math.random() * 2 - 1;
+    if (color === 'brown') { last = (last + .02 * w) / 1.02; tmp[i] = last * 3.5; }
+    else { b0 = .99886 * b0 + w * .0555179; b1 = .99332 * b1 + w * .0750759; b2 = .969 * b2 + w * .153852; b3 = .8665 * b3 + w * .3104856; b4 = .55 * b4 + w * .5329522; b5 = -.7616 * b5 - w * .016898; tmp[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + w * .5362) * .11; b6 = w * .115926; }
+  }
+  const buf = c.createBuffer(1, n, c.sampleRate), d = buf.getChannelData(0);
+  for (let i = 0; i < n; i++) d[i] = i < f ? tmp[i] * (i / f) + tmp[n + i] * (1 - i / f) : tmp[i];
+  const s = c.createBufferSource(); s.buffer = buf; s.loop = true; return s;
+}
+function ambStart(kind) {
+  ambStop(); if (!kind || kind === 'off') return;
+  try {
+    const c = ac(); if (c.state === 'suspended') c.resume();
+    const t = c.currentTime, out = c.createGain(), srcs = []; let iv = null;
+    out.gain.setValueAtTime(0, t); out.gain.linearRampToValueAtTime(D.settings.ambVol ?? .6, t + 2); out.connect(c.destination);
+    const filt = (type, freq, q = .7) => { const x = c.createBiquadFilter(); x.type = type; x.frequency.value = freq; x.Q.value = q; return x; };
+    const lfo = (rate, depth, param) => { const o = c.createOscillator(), g = c.createGain(); o.frequency.value = rate; g.gain.value = depth; o.connect(g).connect(param); o.start(); srcs.push(o); };
+    const noise = (color, filters, gain) => { const s = noiseLoop(c, color), g = c.createGain(); g.gain.value = gain; let node = s; for (const x of filters) { node.connect(x); node = x; } node.connect(g).connect(out); s.start(); srcs.push(s); return g; };
+    if (kind === 'rain') { noise('pink', [filt('highpass', 500), filt('lowpass', 6500)], .55); noise('brown', [filt('lowpass', 350)], .35); }
+    else if (kind === 'ocean') { const g = noise('brown', [filt('lowpass', 650)], .45); lfo(.085, .4, g.gain); const g2 = noise('pink', [filt('bandpass', 1300, .5)], .08); lfo(.085, .07, g2.gain); }
+    else if (kind === 'wind') { const f1 = filt('bandpass', 500, 1.2); noise('pink', [f1], 1.1); lfo(.06, 280, f1.frequency); const f2 = filt('bandpass', 950, 3), g = noise('pink', [f2], .3); lfo(.11, 400, f2.frequency); lfo(.05, .25, g.gain); }
+    else if (kind === 'fire') {
+      noise('brown', [filt('lowpass', 450)], .6);
+      const cb = c.createBuffer(1, Math.floor(c.sampleRate * .008), c.sampleRate), cd = cb.getChannelData(0); for (let i = 0; i < cd.length; i++) cd[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / cd.length, 3);
+      const hp = filt('highpass', 1800); hp.connect(out);
+      iv = setInterval(() => { if (Math.random() > .3) return; const s = c.createBufferSource(), g = c.createGain(); s.buffer = cb; g.gain.value = .05 + Math.random() * .35; s.playbackRate.value = .6 + Math.random(); s.connect(g).connect(hp); s.start(c.currentTime + Math.random() * .05); }, 70);
+    }
+    else if (kind === 'om') { [[136.1, .2], [272.2, .07], [204.15, .045], [408.3, .025]].forEach(([fq, v], i) => { const o = c.createOscillator(), g = c.createGain(); o.type = 'sine'; o.frequency.value = fq; o.detune.value = i * 1.5; g.gain.value = v; o.connect(g).connect(out); o.start(); srcs.push(o); lfo(.06 + i * .025, v * .5, g.gain); }); }
+    else noise('brown', [filt('lowpass', 900)], .6);
+    amb.out = out;
+    amb.stop = () => { const t2 = c.currentTime; out.gain.cancelScheduledValues(t2); out.gain.setValueAtTime(out.gain.value, t2); out.gain.linearRampToValueAtTime(0, t2 + .8); clearInterval(iv); setTimeout(() => { srcs.forEach(s => { try { s.stop(); } catch {} }); out.disconnect(); }, 900); };
+  } catch {}
+}
+function ambStop() { if (amb.stop) { amb.stop(); amb.stop = null; amb.out = null; } }
+function ambientCard() {
+  const cur = D.settings.ambient || 'off';
+  return `<div class="card stack"><h3>Background sound</h3><div class="row wrap">${Object.entries(AMBIENT).map(([id, [n, ic]]) => `<button class="chip" data-amb="${id}" aria-pressed="${cur === id}">${ic} ${n}</button>`).join('')}</div>
+    <label class="row" style="gap:10px"><span class="small muted">Volume</span><input type="range" id="ambv" min="0.05" max="1" step="0.05" value="${D.settings.ambVol ?? .6}" style="flex:1" aria-label="Background sound volume"></label>
+    <p class="small muted" style="margin:0">Tap a sound to hear it. It plays during your sessions and stops when they end.</p></div>`;
+}
+function bindAmbient() {
+  $$('[data-amb]').forEach(b => b.onclick = () => { D.settings.ambient = b.dataset.amb; save(); ambStart(b.dataset.amb); $$('[data-amb]').forEach(x => x.setAttribute('aria-pressed', x === b)); });
+  $('#ambv') && ($('#ambv').oninput = e => { D.settings.ambVol = +e.target.value; save(); if (amb.out) amb.out.gain.setTargetAtTime(+e.target.value, ac().currentTime, .1); });
+}
 function meditateView() {
   const n = habitDays('meditation'), wk = D.med.filter(m => m.date >= addDays(todayKey(), -6)).reduce((a, m) => a + m.mins, 0);
-  const P = PATTERNS[medSel.pat];
+  const guided = medSel.type === 'guided', G = GUIDED[medSel.guided], P = PATTERNS[medSel.pat], mins = guided ? G.mins : medSel.mins;
+  const busy = timer.mode === 'med' && (timer.running || timer.left > 0);
+  if (!busy && timer.mode === 'med') timer.mode = null;
+  const showLeft = busy ? (timer.running ? timer.end - Date.now() : timer.left) : mins * 60000;
   $('#focusBody').innerHTML = `
-    <div class="orb-stage"><div class="orb-ring"><div class="orb" id="orb"><div class="orb-text"><div class="phase" id="phase">${timer.running ? '' : 'Ready'}</div><div class="count" id="cnt">${medSel.mins} min</div></div></div></div></div>
-    <div class="timer-big" id="tleft">${pad(medSel.mins)}:00</div>
-    <div class="row" style="justify-content:center;gap:12px"><button class="btn accent" id="start" style="min-width:150px">Begin</button><button class="btn ghost" id="stop" disabled>End</button></div>
-    <div class="card stack"><h3>Breathing pattern</h3><div class="row wrap">${Object.entries(PATTERNS).map(([id, p]) => `<button class="chip" data-pat="${id}" aria-pressed="${medSel.pat === id}">${p.name}</button>`).join('')}</div><p class="muted small">${P.about}</p>
-      <h3>Length</h3><div class="row wrap">${[3, 5, 10, 15, 20, 30].map(m => `<button class="chip" data-min="${m}" aria-pressed="${medSel.mins === m}">${m} min</button>`).join('')}</div></div>
+    <div class="seg" role="group"><button data-mt="breath" aria-pressed="${!guided}">Breathing</button><button data-mt="guided" aria-pressed="${guided}">Guided</button></div>
+    <div class="orb-stage"><div class="orb-ring"><div class="orb ${guided ? 'drift' : ''} ${busy && timer.running ? 'live' : ''}" id="orb"><div class="orb-text"><div class="phase" id="phase">${busy ? (timer.running ? (guided ? 'Listen' : 'Breathe') : 'Paused') : 'Ready'}</div><div class="count" id="cnt">${busy ? '' : mins + ' min'}</div></div></div></div></div>
+    ${guided ? `<p class="cue" id="cue" aria-live="polite">${esc(busy && timer.cue >= 0 ? G.cues[timer.cue][1] : G.about)}</p>` : ''}
+    <div class="timer-big" id="tleft">${pad(Math.floor(showLeft / 60000))}:${pad(Math.floor(showLeft / 1000) % 60)}</div>
+    <div class="row" style="justify-content:center;gap:12px"><button class="btn accent" id="start" style="min-width:150px">${busy ? (timer.running ? 'Pause' : 'Resume') : 'Begin'}</button><button class="btn ghost" id="stop" ${busy ? '' : 'disabled'}>End</button></div>
+    ${guided ? `<div class="card stack"><h3>Guided sessions</h3>${Object.entries(GUIDED).map(([id, g]) => `<button class="g-row" data-gs="${id}" aria-pressed="${medSel.guided === id}"><span class="emo">${g.icon}</span><span style="flex:1;min-width:0"><b>${esc(g.name)}</b><span class="small muted" style="display:block">${esc(g.about)} ${g.mins} min.</span></span></button>`).join('')}
+      <div class="row between"><span>Read the guide aloud</span><label class="toggle"><input type="checkbox" id="voice" ${D.settings.voice !== false ? 'checked' : ''}><span></span></label></div></div>`
+    : `<div class="card stack"><h3>Breathing pattern</h3><div class="row wrap">${Object.entries(PATTERNS).map(([id, p]) => `<button class="chip" data-pat="${id}" aria-pressed="${medSel.pat === id}">${p.name}</button>`).join('')}</div><p class="muted small" style="margin:0">${P.about}</p>
+      <h3>Length</h3><div class="row wrap">${[3, 5, 10, 15, 20, 30].map(m => `<button class="chip" data-min="${m}" aria-pressed="${medSel.mins === m}">${m} min</button>`).join('')}</div>
+      <h3>Bell during the session</h3><div class="row wrap">${[[0, 'Off'], [2, 'Every 2 min'], [5, 'Every 5 min']].map(([v, l]) => `<button class="chip" data-ib="${v}" aria-pressed="${medSel.ivBell === v}">${l}</button>`).join('')}</div></div>`}
+    ${ambientCard()}
     <div class="card journey">${journeyRing(n)}<div><b>Day ${n} of your 66-day journey</b><div class="small muted">New habits take about 66 days on average. Missing one day does not reset your progress. ${dur(wk)} this week.</div></div></div>`;
-  $$('[data-pat]').forEach(b => b.onclick = () => { if (timer.running) return; medSel.pat = b.dataset.pat; meditateView(); });
-  $$('[data-min]').forEach(b => b.onclick = () => { if (timer.running) return; medSel.mins = +b.dataset.min; meditateView(); });
+  bindAmbient();
+  $$('[data-mt]').forEach(b => b.onclick = () => { if (busy) return toast('End the session first'); medSel.type = b.dataset.mt; meditateView(); });
+  $$('[data-pat]').forEach(b => b.onclick = () => { if (busy) return; medSel.pat = b.dataset.pat; meditateView(); });
+  $$('[data-min]').forEach(b => b.onclick = () => { if (busy) return; medSel.mins = +b.dataset.min; meditateView(); });
+  $$('[data-ib]').forEach(b => b.onclick = () => { if (busy) return; medSel.ivBell = +b.dataset.ib; meditateView(); });
+  $$('[data-gs]').forEach(b => b.onclick = () => { if (busy) return toast('End the session first'); medSel.guided = b.dataset.gs; tick(); meditateView(); });
+  $('#voice') && ($('#voice').onchange = e => { D.settings.voice = e.target.checked; save(); if (!e.target.checked) try { speechSynthesis.cancel(); } catch {} });
   $('#start').onclick = () => {
     if (timer.running) { // pause
-      timer.running = false; timer.left = timer.end - Date.now(); clearInterval(timer.iv); clearTimeout(timer.breathT); $('#start').textContent = 'Resume'; $('#phase').textContent = 'Paused'; return;
+      timer.running = false; timer.left = Math.max(1000, timer.end - Date.now()); clearInterval(timer.iv); clearTimeout(timer.breathT); ambStop(); try { speechSynthesis.cancel(); } catch {}
+      $('#start').textContent = 'Resume'; $('#phase').textContent = 'Paused'; $('#orb').classList.remove('live'); return;
     }
-    bell(); timer.mode = 'med'; timer.total = timer.total && timer.left ? timer.total : medSel.mins * 60000; if (!timer.left) timer.left = timer.total;
-    timer.end = Date.now() + timer.left; timer.running = true; $('#start').textContent = 'Pause'; $('#stop').disabled = false;
-    const orb = $('#orb'), steps = PATTERNS[medSel.pat].steps, reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (timer.mode !== 'med') { timer.left = 0; timer.total = 0; }
+    bell(); timer.mode = 'med';
+    if (!timer.left) { timer.total = mins * 60000; timer.left = timer.total; timer.cue = -1; timer.nextBell = medSel.ivBell * 60000; timer.sel = { type: medSel.type, id: guided ? medSel.guided : medSel.pat }; }
+    timer.end = Date.now() + timer.left; timer.running = true;
+    $('#start').textContent = 'Pause'; $('#stop').disabled = false; $('#orb').classList.add('live'); $('#cnt').textContent = '';
+    if (D.settings.ambient && D.settings.ambient !== 'off') ambStart(D.settings.ambient);
+    const steps = guided ? [] : P.steps, reduce = matchMedia('(prefers-reduced-motion: reduce)').matches, ivMin = medSel.ivBell;
+    const showCue = () => { // guided: show and read out every cue whose time has come (first one right away, so phones allow speech)
+      const gone = timer.total - (timer.end - Date.now());
+      while (timer.cue + 1 < G.cues.length && G.cues[timer.cue + 1][0] * 1000 <= gone) {
+        timer.cue++; const txt = G.cues[timer.cue][1], c = $('#cue');
+        if (c) { c.textContent = txt; c.classList.remove('in'); void c.offsetWidth; c.classList.add('in'); }
+        speak(txt);
+      }
+    };
+    if (guided) { $('#phase').textContent = 'Listen'; showCue(); }
     let si = 0;
     const breathe = () => {
-      if (!timer.running || !steps.length) { if (!steps.length) { $('#phase').textContent = 'Breathe'; } return; }
+      if (!timer.running || !steps.length) { if (!steps.length && !guided && $('#phase')) $('#phase').textContent = 'Breathe'; return; }
       const [label, sec, big] = steps[si % steps.length]; si++;
-      $('#phase').textContent = label; let c = Math.ceil(sec); $('#cnt').textContent = c; buzz(20);
-      if (!reduce) { orb.style.transitionDuration = sec + 's'; orb.style.transform = `scale(${big ? 1 : .62})`; }
-      const t = setInterval(() => { c--; if (c > 0 && $('#cnt')) $('#cnt').textContent = c; else clearInterval(t); }, 1000);
+      const ph = $('#phase'), cn = $('#cnt'), orb = $('#orb'); let c = Math.ceil(sec);
+      if (ph) ph.textContent = label; if (cn) cn.textContent = c; buzz(20);
+      if (orb && !reduce) { orb.style.transitionDuration = sec + 's'; orb.style.transform = `scale(${big ? 1 : .62})`; }
+      const t = setInterval(() => { c--; const e = $('#cnt'); if (c > 0 && e && timer.running) e.textContent = c; else clearInterval(t); }, 1000);
       timer.breathT = setTimeout(breathe, sec * 1000);
     };
     breathe();
     timer.iv = setInterval(() => {
-      const left = timer.end - Date.now(); const el = $('#tleft'); if (!el) return;
+      const left = timer.end - Date.now();
       if (left <= 0) { finishMed(); return; }
-      el.textContent = pad(Math.floor(left / 60000)) + ':' + pad(Math.floor(left / 1000) % 60);
+      if (guided) showCue();
+      if (ivMin && timer.total - left >= timer.nextBell && left > 20000) { timer.nextBell += ivMin * 60000; chime(); }
+      const el = $('#tleft'); if (el) el.textContent = pad(Math.floor(left / 60000)) + ':' + pad(Math.floor(left / 1000) % 60);
     }, 250);
   };
   $('#stop').onclick = () => finishMed(true);
-  if (!timer.running) { timer.left = 0; timer.total = 0; }
 }
 function finishMed(early) {
-  const spent = Math.round((timer.total - Math.max(0, timer.end - Date.now())) / 60000);
-  stopTimers(); timer.left = 0; timer.total = 0; bell();
+  const left = timer.running ? timer.end - Date.now() : timer.left, spent = Math.round((timer.total - Math.max(0, left)) / 60000), sel = timer.sel || { type: 'breath', id: medSel.pat };
+  stopTimers(); timer.left = 0; timer.total = 0; timer.mode = null; bell();
   if (spent >= 1) {
-    D.med.push({ date: todayKey(), mins: spent, pat: medSel.pat });
+    D.med.push({ date: todayKey(), mins: spent, pat: sel.type === 'guided' ? 'g:' + sel.id : sel.id });
     const plan = buildDay(todayKey()), n = nowMin();
     const b = plan.blocks.filter(b => b.kind === 'meditation').sort((a, c) => Math.abs(a.start - n) - Math.abs(c.start - n))[0];
     if (b) { D.done[todayKey()] = D.done[todayKey()] || {}; D.done[todayKey()][b.key] = true; }
-    save(); toast(`${spent} min logged${early ? '' : ' · well done'}`);
+    save(); toast(`${spent} min logged${early ? '' : '. Well done'}`);
   } else toast('Session ended');
-  meditateView();
+  if ($('#focusBody') && tab === 'focus' && focusMode === 'meditate') meditateView();
 }
 function studyView() {
   const subs = D.study.subjects; studySel.subj = studySel.subj && subs.find(s => s.id === studySel.subj) ? studySel.subj : subs[0] && subs[0].id;
   const wk = addDays(todayKey(), -6), per = subs.map(s => ({ s, m: D.study.log.filter(l => l.subj === s.id && l.date >= wk).reduce((a, l) => a + l.mins, 0) }));
+  const busy = timer.running && timer.mode === 'study', left = busy ? timer.end - Date.now() : studySel.mins * 60000;
   $('#focusBody').innerHTML = `
-    <div class="card stack" style="text-align:center"><div class="muted" id="sphase">${timer.running && timer.mode === 'study' ? 'Focus' : 'Ready to focus'}</div><div class="timer-big" id="stleft">${pad(studySel.mins)}:00</div>
-      <div class="row" style="justify-content:center;gap:12px"><button class="btn accent" id="sgo" style="min-width:150px">Start focus</button><button class="btn ghost" id="sstop" disabled>End</button></div></div>
+    <div class="card stack" style="text-align:center"><div class="muted" id="sphase">${busy ? (timer.phase === 'focus' ? 'Focus' : 'Break: stand up, drink water') : 'Ready to focus'}</div><div class="timer-big" id="stleft">${pad(Math.floor(left / 60000))}:${pad(Math.floor(left / 1000) % 60)}</div>
+      <div class="row" style="justify-content:center;gap:12px"><button class="btn accent" id="sgo" style="min-width:150px" ${busy ? 'disabled' : ''}>${busy ? 'Running' : 'Start focus'}</button><button class="btn ghost" id="sstop" ${busy ? '' : 'disabled'}>End</button></div></div>
     <div class="card stack"><h3>Subject</h3><div class="row wrap">${subs.map(s => `<button class="chip" data-subj="${s.id}" aria-pressed="${studySel.subj === s.id}"><span class="dot" style="background:${s.color};display:inline-block;margin-right:6px"></span>${esc(s.name)}</button>`).join('')}<button class="chip" id="addSub">+ Subject</button></div>
-      <h3>Focus length</h3><div class="row wrap">${[25, 45, 50, 90].map(m => `<button class="chip" data-sm="${m}" aria-pressed="${studySel.mins === m}">${m} min</button>`).join('')}</div>
+      <h3>Focus length</h3><div class="row wrap">${[15, 25, 45, 60, 90].map(m => `<button class="chip" data-sm="${m}" aria-pressed="${studySel.mins === m}">${m} min</button>`).join('')}</div>
       <h3>Break</h3><div class="row wrap">${[5, 10, 15].map(m => `<button class="chip" data-sb="${m}" aria-pressed="${studySel.brk === m}">${m} min</button>`).join('')}</div></div>
+    ${ambientCard()}
     <div class="card stack"><h3>This week</h3>${per.map(({ s, m }) => `<div class="list-row"><span class="dot" style="background:${s.color}"></span><span style="flex:1">${esc(s.name)}</span><b>${dur(m)}</b><button class="chip" data-delsub="${s.id}" aria-label="Remove ${esc(s.name)}">Remove</button></div>`).join('') || '<div class="empty">Add a subject to track your study time.</div>'}</div>`;
-  $$('[data-subj]').forEach(b => b.onclick = () => { studySel.subj = b.dataset.subj; studyView(); });
-  $$('[data-sm]').forEach(b => b.onclick = () => { if (timer.running) return; studySel.mins = +b.dataset.sm; studyView(); });
+  bindAmbient();
+  $$('[data-subj]').forEach(b => b.onclick = () => { if (busy) return; studySel.subj = b.dataset.subj; studyView(); });
+  $$('[data-sm]').forEach(b => b.onclick = () => { if (busy) return; studySel.mins = +b.dataset.sm; studyView(); });
   $$('[data-sb]').forEach(b => b.onclick = () => { studySel.brk = +b.dataset.sb; studyView(); });
   $$('[data-delsub]').forEach(b => b.onclick = () => { if (!confirm('Remove this subject? Its logged time is kept.')) return; D.study.subjects = subs.filter(s => s.id !== b.dataset.delsub); save(); studyView(); });
   $('#addSub').onclick = () => sheet(`<div class="stack"><h2>New subject</h2><label class="field"><span>Name</span><input type="text" id="sn" maxlength="40" placeholder="e.g. PRT573 IAM"></label><div class="swatches">${COLORS.map((c, i) => `<button style="background:${c}" data-c="${c}" aria-pressed="${i === 1}" aria-label="Colour ${i + 1}"></button>`).join('')}</div><button class="btn accent block" id="ok">Add subject</button></div>`, el => {
@@ -1191,16 +1333,24 @@ function studyView() {
     $('#ok', el).onclick = () => { const n = $('#sn', el).value.trim(); if (!n) return; D.study.subjects.push({ id: uid(), name: n, color: col }); save(); closeSheet(); studyView(); };
   });
   const run = (mins, phase) => {
+    clearInterval(timer.iv);
     timer.mode = 'study'; timer.running = true; timer.total = mins * 60000; timer.end = Date.now() + timer.total; timer.phase = phase;
-    $('#sphase').textContent = phase === 'focus' ? 'Focus' : 'Break: stand up, drink water'; $('#sgo').textContent = 'Running'; $('#sgo').disabled = true; $('#sstop').disabled = false;
+    const p = $('#sphase'); if (p) p.textContent = phase === 'focus' ? 'Focus' : 'Break: stand up, drink water';
+    if ($('#sgo')) { $('#sgo').textContent = 'Running'; $('#sgo').disabled = true; $('#sstop').disabled = false; }
+    if (phase === 'focus') { if (D.settings.ambient && D.settings.ambient !== 'off') ambStart(D.settings.ambient); } else ambStop();
     timer.iv = setInterval(() => {
-      const left = timer.end - Date.now(), el = $('#stleft'); if (!el) return;
-      if (left <= 0) { clearInterval(timer.iv); bell(); buzz([200, 100, 200]); if (phase === 'focus') { logStudy(mins); toast('Focus done. Take a break.'); run(studySel.brk, 'break'); } else { stopTimers(); toast('Break over'); studyView(); } return; }
-      el.textContent = pad(Math.floor(left / 60000)) + ':' + pad(Math.floor(left / 1000) % 60);
+      const l = timer.end - Date.now(), el = $('#stleft');
+      if (l <= 0) {
+        clearInterval(timer.iv); bell(); buzz([200, 100, 200]);
+        if (phase === 'focus') { logStudy(mins); toast('Focus done. Take a break.'); run(studySel.brk, 'break'); }
+        else { stopTimers(); timer.mode = null; toast('Break over'); if ($('#focusBody') && tab === 'focus' && focusMode === 'study') studyView(); }
+        return;
+      }
+      if (el) el.textContent = pad(Math.floor(l / 60000)) + ':' + pad(Math.floor(l / 1000) % 60);
     }, 250);
   };
   $('#sgo').onclick = () => { if (!studySel.subj) return toast('Add a subject first'); bell(); run(studySel.mins, 'focus'); };
-  $('#sstop').onclick = () => { if (timer.phase === 'focus') { const m = Math.round((timer.total - (timer.end - Date.now())) / 60000); if (m >= 1) logStudy(m); } stopTimers(); studyView(); };
+  $('#sstop').onclick = () => { if (timer.mode === 'study' && timer.phase === 'focus') { const m = Math.round((timer.total - (timer.end - Date.now())) / 60000); if (m >= 1) logStudy(m); } stopTimers(); timer.mode = null; studyView(); };
 }
 function logStudy(m) {
   D.study.log.push({ date: todayKey(), subj: studySel.subj, mins: m });
@@ -1208,6 +1358,230 @@ function logStudy(m) {
   const plan = buildDay(todayKey()); let acc = 0; D.done[todayKey()] = D.done[todayKey()] || {};
   for (const b of plan.blocks.filter(b => b.kind === 'study')) { acc += b.end - b.start; if (total >= acc) D.done[todayKey()][b.key] = true; }
   save();
+}
+
+/* ================= GYM: weekly timetable, sets and rest timer ================= */
+const GYM_TEMPLATES = {
+  split: { name: 'Body-part split', about: 'Four days. Each muscle group once a week, trained hard.', plan: [
+    ['Chest & triceps', [['Bench press', 4, '6–8'], ['Incline dumbbell press', 3, '8–10'], ['Cable fly', 3, '12'], ['Dips', 3, '8–12'], ['Rope pushdown', 3, '12']]],
+    ['Back & biceps', [['Pull-ups', 4, '6–10'], ['Barbell row', 4, '8'], ['Lat pulldown', 3, '10–12'], ['Seated cable row', 3, '12'], ['Barbell curl', 3, '10'], ['Hammer curl', 3, '12']]],
+    ['Shoulders & core', [['Overhead press', 4, '6–8'], ['Lateral raise', 4, '12–15'], ['Rear delt fly', 3, '15'], ['Shrugs', 3, '12'], ['Hanging leg raise', 3, '12'], ['Plank', 3, '45 s']]],
+    ['Legs', [['Back squat', 4, '6–8'], ['Romanian deadlift', 3, '8–10'], ['Leg press', 3, '12'], ['Walking lunge', 3, '10 each'], ['Calf raise', 4, '15']]],
+  ] },
+  strength: { name: 'Strength and conditioning', about: 'Four days of heavy lifts, bodyweight work and running, for a strong, athletic build.', plan: [
+    ['Lower strength', [['Back squat', 5, '5'], ['Romanian deadlift', 3, '8'], ['Bulgarian split squat', 3, '8 each'], ['Farmer carry', 4, '40 m'], ['Plank', 3, '60 s']]],
+    ['Upper strength', [['Bench press', 5, '5'], ['Weighted pull-ups', 4, '5–6'], ['Overhead press', 3, '6–8'], ['Barbell row', 3, '8'], ['Push-ups', 3, 'max']]],
+    ['Conditioning', [['Run intervals', 6, '400 m'], ['Burpees', 4, '12'], ['Kettlebell swing', 4, '15'], ['Mountain climbers', 3, '30 s'], ['Hanging leg raise', 3, '12']]],
+    ['Full body power', [['Deadlift', 5, '3–5'], ['Push press', 4, '5'], ['Chin-ups', 4, '8'], ['Dips', 3, '10'], ['Hill sprints', 6, '20 s']]],
+  ] },
+  ppl: { name: 'Push, pull, legs', about: 'Three days. Simple, balanced and easy to fit around shifts.', plan: [
+    ['Push', [['Bench press', 4, '6–8'], ['Overhead press', 3, '8'], ['Incline dumbbell press', 3, '10'], ['Lateral raise', 3, '15'], ['Rope pushdown', 3, '12']]],
+    ['Pull', [['Deadlift', 3, '5'], ['Pull-ups', 4, '6–10'], ['Seated cable row', 3, '10'], ['Face pull', 3, '15'], ['Barbell curl', 3, '10']]],
+    ['Legs', [['Back squat', 4, '6–8'], ['Leg press', 3, '10'], ['Leg curl', 3, '12'], ['Calf raise', 4, '15'], ['Hanging leg raise', 3, '12']]],
+  ] },
+  full: { name: 'Full body', about: 'Three short sessions. Good for busy weeks or when you are starting out.', plan: [
+    ['Full body A', [['Goblet squat', 3, '10'], ['Push-ups', 3, '10–15'], ['Dumbbell row', 3, '10'], ['Plank', 3, '30 s']]],
+    ['Full body B', [['Deadlift', 3, '6'], ['Overhead press', 3, '8'], ['Lat pulldown', 3, '10'], ['Walking lunge', 3, '10 each']]],
+    ['Full body C', [['Leg press', 3, '12'], ['Dumbbell bench press', 3, '10'], ['Seated cable row', 3, '12'], ['Hanging knee raise', 3, '12']]],
+  ] },
+};
+const GYM_EX = [...new Set([...Object.values(GYM_TEMPLATES).flatMap(t => t.plan.flatMap(p => p[1].map(e => e[0]))), 'Treadmill', 'Rowing machine', 'Cycling', 'Skipping', 'Hip thrust', 'Leg extension', 'Chest press machine', 'Arnold press', 'Preacher curl', 'Skull crusher', 'Cable crunch', 'Russian twist', 'Close-grip bench press', 'T-bar row', 'Upright row'])].sort();
+const GYM_DAYS = { 3: [1, 3, 5], 4: [4, 5, 6, 0], 5: [1, 2, 4, 5, 6] };
+const WEEK = [1, 2, 3, 4, 5, 6, 0];
+let gymDay = null;
+const rest = { iv: null, end: 0 };
+const gymPlanDays = () => WEEK.filter(d => D.gym.plan[d] && D.gym.plan[d].ex.length);
+function gymSync() { // keep the "Gym workout" routine on the same days as the gym week
+  const days = gymPlanDays(); let c = D.cats.find(c => c.kind === 'gym');
+  if (!c && days.length) { c = { id: uid(), name: 'Gym workout', icon: '🏋️', color: '#C8414B', mins: 60, anchor: 'afternoon', prio: 2, kind: 'gym', days, on: true, split: false, desc: 'Strength training at the gym' }; D.cats.push(c); toast('Gym added to your daily plan'); }
+  if (c) c.days = days;
+  save();
+}
+function gymLast(name, before) { // most recent finished sets of an exercise (matched by name)
+  const n = name.trim().toLowerCase();
+  for (const d of Object.keys(D.gym.log).filter(d => d < before).sort().reverse()) {
+    const e = Object.values(D.gym.log[d]).find(e => e && e.name && e.name.toLowerCase() === n && e.sets.some(s => s.done));
+    if (e) return { date: d, sets: e.sets.filter(s => s.done) };
+  }
+  return null;
+}
+function gymBest(name) { const n = name.toLowerCase(); let b = 0; for (const d in D.gym.log) for (const e of Object.values(D.gym.log[d])) if (e && e.name && e.name.toLowerCase() === n) for (const s of e.sets) if (s.done && +s.w > b) b = +s.w; return b; }
+const setTxt = s => (s.w ? `${+s.w} kg × ` : '') + (s.r || '–');
+function gymView() {
+  const k = todayKey(), dow = new Date().getDay(); if (gymDay == null) gymDay = dow;
+  const days = gymPlanDays();
+  if (!days.length) {
+    $('#focusBody').innerHTML = `<div class="card stack"><h3>Set up your gym week</h3><p class="muted small" style="margin:0">Pick a ready plan and change anything you like, or build your own day by day.</p>
+      ${Object.entries(GYM_TEMPLATES).map(([id, t]) => `<button class="g-row" data-tpl="${id}"><span class="emo">🏋️</span><span style="flex:1;min-width:0"><b>${esc(t.name)}</b><span class="small muted" style="display:block">${esc(t.about)}</span></span><span class="muted">›</span></button>`).join('')}
+      <button class="btn ghost block" id="gOwn">Build my own</button></div>`;
+    $$('[data-tpl]').forEach(b => b.onclick = () => gymTemplateSheet(b.dataset.tpl));
+    $('#gOwn').onclick = () => gymEditSheet(dow);
+    return;
+  }
+  const P = D.gym.plan[gymDay] && D.gym.plan[gymDay].ex.length ? D.gym.plan[gymDay] : null, isToday = gymDay === dow, log = D.gym.log[k] || {};
+  const doneSets = P ? P.ex.reduce((a, x) => a + ((log[x.id] || {}).sets || []).filter(s => s.done).length, 0) : 0, allSets = P ? P.ex.reduce((a, x) => a + Math.max(+x.sets, ((log[x.id] || {}).sets || []).length), 0) : 0;
+  const next = (() => { for (let i = 1; i <= 7; i++) { const d = (dow + i) % 7; if (days.includes(d)) return `${DOWL[d]}, ${D.gym.plan[d].name}`; } return ''; })();
+  $('#focusBody').innerHTML = `
+    <div class="gym-week">${WEEK.map(d => { const on = D.gym.plan[d] && D.gym.plan[d].ex.length; return `<button class="gym-day ${on ? 'on' : ''} ${d === dow ? 'today' : ''}" data-gd="${d}" aria-pressed="${gymDay === d}"><b>${DOW[d]}</b><span>${on ? esc(D.gym.plan[d].name) : 'Rest'}</span></button>`; }).join('')}</div>
+    ${P ? `<div class="card stack"><div class="row between"><div style="min-width:0"><h3>${esc(P.name)}</h3><div class="small muted">${isToday ? `${doneSets} of ${allSets} sets done` : `${DOWL[gymDay]}'s plan. You can log sets on the day.`}</div></div><button class="btn ghost sm" id="gEdit">Edit</button></div>
+        ${isToday ? `<div class="book-bar"><i style="width:${allSets ? doneSets / allSets * 100 : 0}%;background:var(--accent)"></i></div>` : ''}</div>
+      ${P.ex.map(x => { const e = log[x.id] || { sets: [] }, last = gymLast(x.name, k), best = gymBest(x.name), n = Math.max(+x.sets, e.sets.length);
+        return `<div class="card stack ex-card"><div><b>${esc(x.name)}</b><div class="small muted">${x.sets} sets × ${esc(x.reps)}${best ? ` · best ${best} kg` : ''}</div>${last ? `<div class="small muted">Last time: ${last.sets.map(setTxt).join(', ')}</div>` : ''}</div>
+        ${isToday ? `<div class="sets">${Array.from({ length: n }, (_, i) => { const s = e.sets[i] || {}, ls = last ? (last.sets[i] || last.sets[last.sets.length - 1]) : {};
+          return `<div class="set-row ${s.done ? 'done' : ''}"><span class="set-n">${i + 1}</span><label class="set-in"><input type="number" inputmode="decimal" step="0.5" min="0" data-sw="${x.id}.${i}" value="${s.w ?? ''}" placeholder="${ls.w ?? ''}" aria-label="${esc(x.name)} set ${i + 1} weight"><span>kg</span></label><label class="set-in"><input type="text" inputmode="numeric" maxlength="6" data-sr="${x.id}.${i}" value="${esc(s.r ?? '')}" placeholder="${esc(ls.r || String(x.reps).split(/[–-]/).pop().replace(/\D.*$/, ''))}" aria-label="${esc(x.name)} set ${i + 1} reps"><span>reps</span></label><button class="check" role="checkbox" aria-checked="${!!s.done}" data-sd="${x.id}.${i}" aria-label="${esc(x.name)} set ${i + 1} done">${ICON.check}</button></div>`; }).join('')}</div>
+          <button class="mini wide" data-addset="${x.id}" style="align-self:flex-start">+ Add a set</button>` : ''}</div>`; }).join('')}
+      ${isToday ? '<button class="btn accent block" id="gDone">Finish workout</button>' : ''}`
+    : `<div class="card stack" style="text-align:center"><div style="font-size:2.2rem">🛌</div><h3>${isToday ? 'Rest day today' : `${DOWL[gymDay]} is a rest day`}</h3><p class="muted small" style="margin:0">Muscles grow while you rest.${isToday && next ? ' Next workout: ' + esc(next) + '.' : ''}</p><button class="btn ghost" id="gEdit">Plan a workout for ${DOWL[gymDay]}</button></div>`}
+    <div class="card stack"><h3>Rest between sets</h3><div class="row wrap">${[60, 90, 120, 180].map(s => `<button class="chip" data-rest="${s}" aria-pressed="${(D.gym.rest || 90) === s}">${s < 120 ? s + ' s' : s / 60 + ' min'}</button>`).join('')}</div><p class="small muted" style="margin:0">A rest timer starts when you tick a set. Heavy lifts need longer rest.</p>
+      <div class="grid2"><button class="btn ghost" id="gWeek">Edit gym week</button><button class="btn ghost" id="gTpl">Start a new plan</button></div></div>`;
+  $$('[data-gd]').forEach(b => b.onclick = () => { gymDay = +b.dataset.gd; tick(); gymView(); });
+  $('#gEdit').onclick = () => gymEditSheet(gymDay);
+  $('#gWeek').onclick = () => gymEditSheet(gymDay);
+  $('#gTpl').onclick = gymPickSheet;
+  $$('[data-rest]').forEach(b => b.onclick = () => { D.gym.rest = +b.dataset.rest; save(); gymView(); });
+  if (!P || !isToday) return;
+  const setAt = (id, i) => { const x = P.ex.find(x => x.id === id), L = (D.gym.log[k] = D.gym.log[k] || {}), e = (L[id] = L[id] || { name: x.name, sets: [] }); e.name = x.name; while (e.sets.length <= i) e.sets.push({}); return e.sets[i]; };
+  $$('[data-sw]').forEach(inp => inp.onchange = () => { const [id, i] = inp.dataset.sw.split('.'); setAt(id, +i).w = inp.value === '' ? null : +inp.value; save(); });
+  $$('[data-sr]').forEach(inp => inp.onchange = () => { const [id, i] = inp.dataset.sr.split('.'); setAt(id, +i).r = inp.value.trim(); save(); });
+  $$('[data-sd]').forEach(b => b.onclick = () => {
+    const [id, i] = b.dataset.sd.split('.'), s = setAt(id, +i), wi = $(`[data-sw="${id}.${i}"]`), ri = $(`[data-sr="${id}.${i}"]`);
+    if (!s.done) { if (wi.value !== '') s.w = +wi.value; else if (wi.placeholder) s.w = +wi.placeholder; s.r = ri.value.trim() || ri.placeholder || ''; }
+    s.done = !s.done; save();
+    if (s.done) { buzz(15); tick(); restStart(); }
+    const y = scrollY; gymView(); scrollTo(0, y);
+  });
+  $$('[data-addset]').forEach(b => b.onclick = () => { const x = P.ex.find(x => x.id === b.dataset.addset), e = (D.gym.log[k] || {})[x.id] || { sets: [] }; setAt(x.id, Math.max(+x.sets, e.sets.length)); save(); const y = scrollY; gymView(); scrollTo(0, y); });
+  $('#gDone').onclick = () => {
+    const L = D.gym.log[k] || {}, sets = Object.values(L).reduce((a, e) => a + e.sets.filter(s => s.done).length, 0);
+    if (!sets && !confirm('No sets ticked yet. Finish anyway?')) return;
+    const vol = Object.values(L).reduce((a, e) => a + e.sets.filter(s => s.done).reduce((b, s) => b + (+s.w || 0) * (parseInt(s.r) || 0), 0), 0);
+    restStop(); markKind(k, 'gym'); save(); chime(); buzz([100, 60, 100]);
+    toast(`Workout done: ${sets} sets${vol ? `, ${Math.round(vol).toLocaleString()} kg lifted` : ''}`);
+  };
+}
+function restStart() {
+  restStop(); rest.end = Date.now() + (D.gym.rest || 90) * 1000;
+  const el = document.createElement('div'); el.className = 'rest-bar'; el.setAttribute('role', 'timer');
+  el.innerHTML = `<span>Rest</span><b id="restT"></b><button class="mini wide" id="restAdd">+30 s</button><button class="mini wide" id="restSkip">Skip</button>`;
+  document.body.appendChild(el);
+  $('#restAdd').onclick = () => { rest.end += 30000; tick(); };
+  $('#restSkip').onclick = restStop;
+  const up = () => { const l = rest.end - Date.now(); if (l <= 0) { restStop(); chime(); buzz([200, 100, 200]); toast('Rest over. Next set.'); return; } const t = $('#restT'); if (t) t.textContent = Math.floor(l / 60000) + ':' + pad(Math.floor(l / 1000) % 60); };
+  up(); rest.iv = setInterval(up, 250);
+}
+function restStop() { clearInterval(rest.iv); $$('.rest-bar').forEach(x => x.remove()); }
+function gymPickSheet() {
+  sheet(`<div class="stack"><h2>Choose a gym plan</h2><p class="muted small" style="margin:0">This replaces your current gym week. Your logged sets are kept.</p>
+    ${Object.entries(GYM_TEMPLATES).map(([id, t]) => `<button class="g-row" data-tpl="${id}"><span class="emo">🏋️</span><span style="flex:1;min-width:0"><b>${esc(t.name)}</b><span class="small muted" style="display:block">${esc(t.about)}</span></span><span class="muted">›</span></button>`).join('')}
+    <button class="btn ghost block" id="clr">Clear the week and build my own</button></div>`, el => {
+    $$('[data-tpl]', el).forEach(b => b.onclick = () => { closeSheet(); gymTemplateSheet(b.dataset.tpl); });
+    $('#clr', el).onclick = () => { if (!confirm('Clear every gym day?')) return; D.gym.plan = {}; gymSync(); closeSheet(); gymEditSheet(new Date().getDay()); };
+  });
+}
+function gymTemplateSheet(id) {
+  const t = GYM_TEMPLATES[id], n = t.plan.length; let days = [...(GYM_DAYS[n] || WEEK.slice(0, n))];
+  sheet(`<div class="stack" data-nofocus><h2>${esc(t.name)}</h2><p class="muted small" style="margin:0">${esc(t.about)}</p>
+    <div><span class="small muted">Pick ${n} training days</span><div class="days7" style="margin-top:6px">${WEEK.map(d => `<button data-td="${d}" aria-pressed="${days.includes(d)}">${DOW[d].slice(0, 2)}</button>`).join('')}</div></div>
+    <div id="tplPrev" class="stack"></div>
+    <button class="btn accent block" id="ok">Use this plan</button></div>`, el => {
+    const prev = () => {
+      const ord = WEEK.filter(d => days.includes(d));
+      $('#tplPrev', el).innerHTML = t.plan.map(([nm, ex], i) => `<div class="tpl-day"><b>${ord[i] != null ? DOWL[ord[i]] : 'Pick a day'}: ${esc(nm)}</b><div class="small muted">${ex.map(e => esc(e[0])).join(', ')}</div></div>`).join('');
+      $('#ok', el).disabled = ord.length !== n;
+    };
+    prev();
+    $$('[data-td]', el).forEach(b => b.onclick = () => { const d = +b.dataset.td; days = days.includes(d) ? days.filter(x => x !== d) : days.length < n ? [...days, d] : [...days.slice(1), d]; $$('[data-td]', el).forEach(x => x.setAttribute('aria-pressed', days.includes(+x.dataset.td))); tick(); prev(); });
+    $('#ok', el).onclick = () => {
+      const ord = WEEK.filter(d => days.includes(d)); D.gym.plan = {};
+      ord.forEach((d, i) => { const [nm, ex] = t.plan[i]; D.gym.plan[d] = { name: nm, ex: ex.map(([name, sets, reps]) => ({ id: uid(), name, sets, reps })) }; });
+      gymSync(); closeSheet(); gymDay = null; toast('Your gym week is ready'); tab = 'focus'; focusMode = 'gym'; render(); scrollTo(0, 0);
+    };
+  });
+}
+function gymEditSheet(d0) {
+  let d = d0;
+  sheet(`<div class="stack" data-nofocus><h2>Gym week</h2><div class="days7" id="gdays"></div><div id="gbody" class="stack"></div>
+    <datalist id="exList">${GYM_EX.map(n => `<option value="${esc(n)}">`).join('')}</datalist><button class="btn accent block" id="gok">Done</button></div>`, el => {
+    const draw = () => {
+      $('#gdays', el).innerHTML = WEEK.map(x => `<button data-ed="${x}" aria-pressed="${x === d}" class="${D.gym.plan[x] && D.gym.plan[x].ex.length ? 'has' : ''}">${DOW[x].slice(0, 2)}</button>`).join('');
+      const P = D.gym.plan[d];
+      $('#gbody', el).innerHTML = P ? `<label class="field"><span>${DOWL[d]}'s workout</span><input type="text" id="gn" value="${esc(P.name)}" maxlength="30" placeholder="e.g. Chest & triceps"></label>
+        ${P.ex.length ? '<div class="ex-edit ex-head small muted"><span>Exercise</span><span>Sets</span><span></span><span>Reps</span><span></span><span></span></div>' : ''}
+        ${P.ex.map((x, i) => `<div class="ex-edit"><input type="text" data-en="${i}" value="${esc(x.name)}" list="exList" aria-label="Exercise name"><input type="number" data-es="${i}" value="${x.sets}" min="1" max="12" aria-label="Sets"><span class="muted">×</span><input type="text" data-er="${i}" value="${esc(x.reps)}" maxlength="10" aria-label="Reps"><button class="mini" data-eu="${i}" aria-label="Move up" ${i ? '' : 'disabled'}>↑</button><button class="mini" data-ex="${i}" aria-label="Remove ${esc(x.name)}">✕</button></div>`).join('')}
+        <div class="row"><input type="text" id="newEx" list="exList" placeholder="Add an exercise" style="flex:1" aria-label="New exercise"><button class="btn ghost sm" id="addEx">Add</button></div>
+        <div class="grid2"><button class="btn ghost" id="copyD">Copy to another day</button><button class="btn ghost" id="restD">Make it a rest day</button></div>`
+        : `<p class="muted" style="margin:0">${DOWL[d]} is a rest day.</p><button class="btn ghost block" id="mkD">Plan a workout for ${DOWL[d]}</button>`;
+      $$('[data-ed]', el).forEach(b => b.onclick = () => { d = +b.dataset.ed; tick(); draw(); });
+      if (!P) { $('#mkD', el).onclick = () => { D.gym.plan[d] = { name: 'Workout', ex: [] }; save(); draw(); $('#gn', el).select(); }; return; }
+      $('#gn', el).oninput = e => { P.name = e.target.value.trim() || 'Workout'; save(); };
+      $$('[data-en]', el).forEach(i => i.onchange = () => { P.ex[+i.dataset.en].name = i.value.trim() || 'Exercise'; save(); });
+      $$('[data-es]', el).forEach(i => i.onchange = () => { P.ex[+i.dataset.es].sets = Math.min(12, Math.max(1, +i.value || 3)); save(); });
+      $$('[data-er]', el).forEach(i => i.onchange = () => { P.ex[+i.dataset.er].reps = i.value.trim() || '10'; save(); });
+      $$('[data-eu]', el).forEach(b => b.onclick = () => { const i = +b.dataset.eu; [P.ex[i - 1], P.ex[i]] = [P.ex[i], P.ex[i - 1]]; save(); tick(); draw(); });
+      $$('[data-ex]', el).forEach(b => b.onclick = () => { P.ex.splice(+b.dataset.ex, 1); save(); draw(); });
+      const add = () => { const v = $('#newEx', el).value.trim(); if (!v) return $('#newEx', el).focus(); P.ex.push({ id: uid(), name: v, sets: 3, reps: '10' }); save(); tick(); draw(); $('#newEx', el).focus(); };
+      $('#addEx', el).onclick = add; $('#newEx', el).onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); add(); } };
+      $('#restD', el).onclick = () => { if (P.ex.length && !confirm(`Clear ${DOWL[d]}'s workout?`)) return; delete D.gym.plan[d]; save(); draw(); };
+      $('#copyD', el).onclick = () => sheet(`<div class="stack"><h2>Copy ${esc(P.name)} to</h2><div class="days7">${WEEK.filter(x => x !== d).map(x => `<button data-cp="${x}">${DOW[x].slice(0, 2)}</button>`).join('')}</div><p class="small muted" style="margin:0">This replaces whatever is planned on that day.</p></div>`, el2 => {
+        $$('[data-cp]', el2).forEach(b => b.onclick = () => { const x = +b.dataset.cp; D.gym.plan[x] = { name: P.name, ex: P.ex.map(e => ({ ...e, id: uid() })) }; save(); toast(`Copied to ${DOWL[x]}`); closeOne(el2.parentElement); draw(); });
+      }, null, true);
+    };
+    draw();
+    $('#gok', el).onclick = closeSheet;
+  }, () => { gymSync(); if (tab === 'focus' && focusMode === 'gym' && $('#focusBody')) gymView(); });
+}
+
+/* ================= quick log: meals and reading, right from Today ================= */
+function recentMeals() {
+  const seen = new Set(), out = [];
+  for (const d of Object.keys(D.meals.log).sort().reverse()) for (const v of Object.values(D.meals.log[d])) {
+    const t = String(v || '').trim(); if (t && t !== 'Ate' && !seen.has(t.toLowerCase())) { seen.add(t.toLowerCase()); out.push(t); if (out.length >= 6) return out; }
+  }
+  return out;
+}
+function mealLogSheet(k, b, after) {
+  const dow = fromKey(k).getDay(), planned = (D.meals.plan[dow] || {})[b.meal] || '', cur = (D.meals.log[k] || {})[b.meal] || '', y = (D.meals.log[addDays(k, -1)] || {})[b.meal] || '';
+  const chips = [...new Set([planned, y, ...recentMeals()].filter(x => x && x !== 'Ate'))].slice(0, 6), goal = D.settings.waterGoal;
+  sheet(`<div class="stack"><div class="row"><span class="emo lg">${esc(b.icon)}</span><div><h2>${esc(b.name)}</h2><div class="muted">${fmt(b.start)}${planned ? ' · planned: ' + esc(planned) : ''}</div></div></div>
+    <label class="field"><span>What did you eat?</span><input type="text" id="ml" value="${esc(cur === 'Ate' ? '' : cur || planned)}" maxlength="80" placeholder="e.g. Dal, rice and salad"></label>
+    ${chips.length ? `<div class="row wrap">${chips.map(c => `<button class="chip" data-mc="${esc(c)}">${esc(c)}</button>`).join('')}</div>` : ''}
+    <div class="row between water-quick"><span>💧 Water today: <b id="wv">${D.meals.water[k] || 0}</b> of ${goal} glasses</span><button class="btn ghost sm" id="w1">+ 1 glass</button></div>
+    <button class="btn accent block" id="ok">Save meal</button>
+    ${cur ? '<button class="btn ghost block" id="clr">Clear this meal</button>' : ''}</div>`, el => {
+    $$('[data-mc]', el).forEach(c => c.onclick = () => { $('#ml', el).value = c.dataset.mc; tick(); });
+    $('#w1', el).onclick = () => { D.meals.water[k] = Math.min(goal * 2, (D.meals.water[k] || 0) + 1); $('#wv', el).textContent = D.meals.water[k]; buzz(8); tick(); save(); };
+    $('#ok', el).onclick = () => { D.meals.log[k] = D.meals.log[k] || {}; D.meals.log[k][b.meal] = $('#ml', el).value.trim() || 'Ate'; D.done[k] = D.done[k] || {}; D.done[k][b.key] = true; save(); closeSheet(); toast('Meal saved'); after && after(); };
+    $('#clr', el) && ($('#clr', el).onclick = () => { delete D.meals.log[k][b.meal]; if (D.done[k]) delete D.done[k][b.key]; save(); closeSheet(); after && after(); });
+  });
+}
+function readLogSheet(k, b, after) {
+  const books = () => D.books.filter(x => !x.pages || x.current < x.pages);
+  let bk = books().find(x => x.id === D.lastBook) || books()[0];
+  const today = D.readLog.filter(r => r.date === k).reduce((a, r) => a + r.pages, 0);
+  sheet(`<div class="stack" data-nofocus><div class="row"><span class="emo lg">📖</span><div><h2>Reading</h2><div class="muted">${today ? today + ' pages so far today' : 'Nothing logged today yet'}</div></div></div><div id="rb" class="stack"></div></div>`, el => {
+    const draw = () => {
+      if (!bk) {
+        $('#rb', el).innerHTML = `<p class="muted small" style="margin:0">Add the book you are reading now.</p><label class="field"><span>Title</span><input type="text" id="bt" maxlength="80"></label><label class="field"><span>Total pages</span><input type="number" id="bp" min="1" value="250"></label><button class="btn accent block" id="addb">Add book</button>`;
+        $('#addb', el).onclick = () => { const t = $('#bt', el).value.trim(); if (!t) return $('#bt', el).focus(); bk = { id: uid(), title: t, author: '', pages: +$('#bp', el).value || 0, current: 0 }; D.books.push(bk); save(); draw(); };
+        return;
+      }
+      const list = books();
+      $('#rb', el).innerHTML = `${list.length > 1 ? `<div class="row wrap">${list.map(x => `<button class="chip" data-bk="${x.id}" aria-pressed="${x === bk}">${esc(x.title)}</button>`).join('')}</div>` : `<b>${esc(bk.title)}</b>`}
+        <div><div class="book-bar"><i style="width:${bk.pages ? Math.min(100, bk.current / bk.pages * 100) : 0}%"></i></div><div class="small muted" style="margin-top:4px">On page ${bk.current}${bk.pages ? ' of ' + bk.pages : ''}</div></div>
+        <div><span class="small muted">Pages you just read</span><div class="row wrap" style="margin-top:6px">${[5, 10, 20, 30, 50].map(n => `<button class="chip" data-pg="${n}">+${n}</button>`).join('')}</div></div>
+        <label class="field"><span>Or type the page you are on</span><input type="number" id="pg" min="0" max="${bk.pages || 99999}" value="${bk.current}"></label>
+        <button class="btn accent block" id="ok">Save reading</button>`;
+      $$('[data-bk]', el).forEach(c => c.onclick = () => { bk = list.find(x => x.id === c.dataset.bk); draw(); });
+      $$('[data-pg]', el).forEach(c => c.onclick = () => { const i = $('#pg', el); i.value = Math.min(bk.pages || 99999, (+i.value || 0) + +c.dataset.pg); tick(); });
+      $('#ok', el).onclick = () => {
+        const v = Math.max(0, +$('#pg', el).value || 0), diff = v - bk.current; bk.current = v; D.lastBook = bk.id;
+        if (diff > 0) D.readLog.push({ date: k, pages: diff, book: bk.id });
+        if (b) { D.done[k] = D.done[k] || {}; D.done[k][b.key] = true; } else if (diff > 0) markKind(k, 'reading');
+        save(); closeSheet(); toast(diff > 0 ? `${diff} pages logged` : 'Reading saved'); after && after();
+      };
+    };
+    draw();
+  });
 }
 
 /* ================= JOURNAL ================= */
@@ -1252,13 +1626,14 @@ function mealsView() {
   const k = todayKey(), plan = buildDay(k), meals = plan.blocks.filter(b => b.kind === 'diet'), w = D.meals.water[k] || 0, goal = D.settings.waterGoal, dow = new Date().getDay();
   const pl = D.meals.plan[dow] || {};
   $('#ybody').innerHTML = `
-    <div class="card stack"><h3>Today's meals</h3>${meals.length ? meals.map(b => `<div class="list-row"><span style="width:72px" class="small muted">${fmt(b.start)}</span><div style="flex:1"><b>${esc(b.name)}</b>${pl[b.meal] ? `<div class="small muted">${esc(pl[b.meal])}</div>` : ''}</div><button class="check" style="--c:${b.color}" role="checkbox" aria-checked="${!!(D.done[k] || {})[b.key]}" data-mk="${esc(b.key)}" aria-label="Ate ${esc(b.name)}">${ICON.check}</button></div>`).join('') : '<div class="empty">Meals are off. Turn them on in Routine.</div>'}
+    <div class="card stack"><h3>Today's meals</h3>${meals.length ? meals.map(b => `<div class="list-row"><span style="width:72px" class="small muted">${fmt(b.start)}</span><div style="flex:1"><b>${esc(b.name)}</b>${(D.meals.log[k] || {})[b.meal] && D.meals.log[k][b.meal] !== 'Ate' ? `<div class="small">Ate: ${esc(D.meals.log[k][b.meal])}</div>` : pl[b.meal] ? `<div class="small muted">${esc(pl[b.meal])}</div>` : ''}</div><button class="mini wide" data-mlog="${esc(b.key)}">Log</button><button class="check" style="--c:${b.color}" role="checkbox" aria-checked="${!!(D.done[k] || {})[b.key]}" data-mk="${esc(b.key)}" aria-label="Ate ${esc(b.name)}">${ICON.check}</button></div>`).join('') : '<div class="empty">Meals are off. Turn them on in Routine.</div>'}
       ${plan.kind === 'night' ? '<div class="note">Night shift tip: eat your main meal before the shift and keep it light between midnight and 6 am.</div>' : ''}</div>
     <div class="card stack"><div class="row between"><h3>Water</h3><span class="muted">${w} of ${goal} glasses</span></div><div class="water">${Array.from({ length: goal }, (_, i) => `<button data-w="${i + 1}" aria-pressed="${i < w}" aria-label="${i + 1} glasses"></button>`).join('')}</div></div>
     <div class="card stack"><h3>Weekly menu</h3><p class="muted small" style="margin:0">Plan what you eat each day. It shows on your timeline.</p>
       <div class="row wrap">${[1, 2, 3, 4, 5, 6, 0].map(d => `<button class="chip" data-md="${d}" aria-pressed="${d === (mealsView.d ?? dow)}">${DOW[d]}</button>`).join('')}</div>
       ${(() => { const d = mealsView.d ?? dow, p = D.meals.plan[d] || {}; return ['Meal 1 (first meal)', 'Meal 2', 'Meal 3 (last meal)'].map((l, i) => `<label class="field"><span>${l}</span><input type="text" data-mp="${i}" value="${esc(p[i + 1] || '')}" placeholder="${['Oats, banana, eggs', 'Dal, rice, vegetables', 'Chicken curry, roti, salad'][i]}"></label>`).join(''); })()}</div>`;
   $$('[data-mk]').forEach(b => b.onclick = () => { D.done[k] = D.done[k] || {}; D.done[k][b.dataset.mk] = !D.done[k][b.dataset.mk]; save(); mealsView(); });
+  $$('[data-mlog]').forEach(x => x.onclick = () => mealLogSheet(k, meals.find(b => b.key === x.dataset.mlog), mealsView));
   $$('[data-w]').forEach(b => b.onclick = () => { const n = +b.dataset.w; D.meals.water[k] = (w === n ? n - 1 : n); buzz(8); save(); mealsView(); });
   $$('[data-md]').forEach(b => b.onclick = () => { mealsView.d = +b.dataset.md; mealsView(); });
   $$('[data-mp]').forEach(i => i.onchange = () => { const d = mealsView.d ?? dow; D.meals.plan[d] = D.meals.plan[d] || {}; D.meals.plan[d][+i.dataset.mp + 1] = i.value; save(); toast('Menu saved'); });
@@ -1275,21 +1650,60 @@ function readingView() {
   $('#addB').onclick = () => sheet(`<div class="stack"><h2>New book</h2><label class="field"><span>Title</span><input type="text" id="bt" maxlength="80"></label><label class="field"><span>Author</span><input type="text" id="ba" maxlength="60"></label><label class="field"><span>Total pages</span><input type="number" id="bp" min="1" value="250"></label><button class="btn accent block" id="ok">Add book</button></div>`, el => {
     $('#ok', el).onclick = () => { const t = $('#bt', el).value.trim(); if (!t) return; D.books.push({ id: uid(), title: t, author: $('#ba', el).value.trim(), pages: +$('#bp', el).value || 0, current: 0 }); save(); closeSheet(); readingView(); };
   });
-  $$('[data-log]').forEach(b => b.onclick = () => { const bk = D.books.find(x => x.id === b.dataset.log); sheet(`<div class="stack"><h2>${esc(bk.title)}</h2><label class="field"><span>I'm now on page</span><input type="number" id="pg" min="0" max="${bk.pages || 99999}" value="${bk.current}"></label><button class="btn accent block" id="ok">Save progress</button></div>`, el => {
-    $('#ok', el).onclick = () => { const v = Math.max(0, +$('#pg', el).value || 0), diff = v - bk.current; bk.current = v; if (diff > 0) { D.readLog.push({ date: k, pages: diff, book: bk.id }); markKind(k, 'reading'); } save(); closeSheet(); readingView(); toast(diff > 0 ? `${diff} pages logged` : 'Progress saved'); };
-  }); });
+  $$('[data-log]').forEach(b => b.onclick = () => { D.lastBook = b.dataset.log; readLogSheet(k, null, readingView); });
   $$('[data-delb]').forEach(b => b.onclick = () => { if (confirm('Remove this book?')) { D.books = D.books.filter(x => x.id !== b.dataset.delb); save(); readingView(); } });
 }
+const EVERY = [[1, 'day'], [2, '2 days'], [3, '3 days'], [7, 'week'], [14, '2 weeks'], [30, 'month']];
+const everyTxt = v => (EVERY.find(e => e[0] === +v) || [0, v + ' days'])[1];
+const telOf = p => String(p.phone || '').replace(/[^\d+]/g, '');
+function nextBday(p, from = todayKey()) { // days until the next birthday (0 = today)
+  if (!p.bday) return null;
+  const [m, d] = p.bday.split('-').map(Number), t = fromKey(from);
+  let n = new Date(t.getFullYear(), m - 1, d); if (n < t) n = new Date(t.getFullYear() + 1, m - 1, d);
+  return Math.round((n - t) / 864e5);
+}
+const bdayTxt = p => { const [m, d] = p.bday.split('-').map(Number); return `${d} ${MON[m - 1]}`; };
+const bdaysSoon = (k, within) => D.people.filter(p => p.bday && nextBday(p, k) <= within);
+function contactBtns(p) {
+  const t = telOf(p); if (!t) return '';
+  return `<a class="mini wide ct" href="tel:${t}" data-ctp="${p.id}">📞 Call</a><a class="mini wide ct" href="sms:${t}" data-ctp="${p.id}">💬 Text</a>${p.wa ? `<a class="mini wide ct" href="https://wa.me/${t.replace(/^\+/, '')}" target="_blank" rel="noopener" data-ctp="${p.id}">WhatsApp</a>` : ''}`;
+}
+function contacted(id) { const p = D.people.find(p => p.id === id); if (!p) return; p.last = todayKey(); markKind(todayKey(), 'comm'); save(); }
+function bindContact(root, after) { $$('[data-ctp]', root).forEach(a => a.addEventListener('click', e => { e.stopPropagation(); contacted(a.dataset.ctp); setTimeout(() => after && after(), 400); })); }
 function peopleView() {
-  const t = todayKey();
-  $('#ybody').innerHTML = `<div class="card stack"><h3>Stay in touch</h3><p class="muted small" style="margin:0">Family, friends, workmates. Set how often you want to reach out and Dincharya reminds you in your calls block.</p>
-    ${D.people.map(p => { const due = !p.last || addDays(p.last, +p.every) <= t; return `<div class="list-row"><span class="avatar sm" style="--av:${avatarColor(p.name)}">${esc(p.name[0].toUpperCase())}</span><div style="flex:1"><b>${esc(p.name)}</b> ${due ? '<span class="due">Due</span>' : ''}<div class="small muted">Every ${p.every} days${p.last ? ' · last ' + niceDate(p.last) : ''}${p.note ? ' · ' + esc(p.note) : ''}</div></div><button class="btn ghost sm" data-ct="${p.id}">Contacted</button><button class="chip" data-delp="${p.id}" aria-label="Remove ${esc(p.name)}">✕</button></div>`; }).join('') || '<div class="empty">Add someone you want to keep in touch with.</div>'}
+  const t = todayKey(), bd = D.people.filter(p => p.bday && nextBday(p) <= 30).sort((a, b) => nextBday(a) - nextBday(b));
+  $('#ybody').innerHTML = `
+    ${bd.length ? `<div class="card stack"><h3>Birthdays coming up</h3>${bd.map(p => { const n = nextBday(p); return `<div class="person"><div class="row"><span class="emo">🎂</span><div style="flex:1;min-width:0"><b>${esc(p.name)}</b><div class="small muted">${n === 0 ? 'Today' : n === 1 ? 'Tomorrow' : `In ${n} days`}, ${bdayTxt(p)}</div></div></div>${n <= 1 && telOf(p) ? `<div class="ct-row">${contactBtns(p)}</div>` : ''}</div>`; }).join('')}</div>` : ''}
+    <div class="card stack"><h3>Stay in touch</h3><p class="muted small" style="margin:0">Add a phone number to call or text in one tap. Dincharya lists who is due in your calls block.</p>
+    ${D.people.map(p => { const due = !p.last || addDays(p.last, +p.every) <= t; return `<div class="person"><button class="person-main" data-ep="${p.id}"><span class="avatar sm" style="--av:${avatarColor(p.name)}">${esc(p.name[0].toUpperCase())}</span><span style="flex:1;min-width:0"><b>${esc(p.name)}</b> ${due ? '<span class="due">Due</span>' : ''}<span class="small muted" style="display:block">Every ${everyTxt(p.every)}${p.last ? ', last ' + niceDate(p.last) : ''}${p.bday ? ' · 🎂 ' + bdayTxt(p) : ''}${p.note ? ' · ' + esc(p.note) : ''}</span></span><span class="muted">›</span></button>
+      <div class="ct-row">${contactBtns(p)}<button class="mini wide" data-ct="${p.id}" ${p.last === t ? 'disabled' : ''}>${p.last === t ? 'Done today' : 'Mark done'}</button></div></div>`; }).join('') || '<div class="empty">Add someone you want to keep in touch with.</div>'}
     <button class="btn ghost block" id="addP">Add a person</button></div>`;
-  $('#addP').onclick = () => sheet(`<div class="stack"><h2>New person</h2><label class="field"><span>Name</span><input type="text" id="pn" maxlength="40"></label><label class="field"><span>Reach out every</span><select id="pe">${[[1, 'day'], [2, '2 days'], [3, '3 days'], [7, 'week'], [14, '2 weeks'], [30, 'month']].map(([v, l]) => `<option value="${v}" ${v === 7 ? 'selected' : ''}>${l}</option>`).join('')}</select></label><label class="field"><span>Note (optional)</span><input type="text" id="pnote" maxlength="60" placeholder="e.g. video call on Sunday"></label><button class="btn accent block" id="ok">Add person</button></div>`, el => {
-    $('#ok', el).onclick = () => { const n = $('#pn', el).value.trim(); if (!n) return; D.people.push({ id: uid(), name: n, every: +$('#pe', el).value, last: null, note: $('#pnote', el).value.trim() }); save(); closeSheet(); peopleView(); };
+  $('#addP').onclick = () => personSheet(null);
+  $$('[data-ep]').forEach(b => b.onclick = () => personSheet(D.people.find(p => p.id === b.dataset.ep)));
+  $$('[data-ct]').forEach(b => b.onclick = () => { contacted(b.dataset.ct); peopleView(); toast('Logged'); });
+  bindContact($('#ybody'), () => tab === 'you' && youTab === 'people' && peopleView());
+}
+function personSheet(p) {
+  const isNew = !p; p = p ? { ...p } : { id: uid(), name: '', every: 7, last: null, note: '', phone: '', bday: '', wa: false };
+  const [bm, bdd] = p.bday ? p.bday.split('-').map(Number) : [0, 0];
+  sheet(`<div class="stack"><h2>${isNew ? 'New person' : esc(p.name)}</h2>
+    <label class="field"><span>Name</span><input type="text" id="pn" maxlength="40" value="${esc(p.name)}"></label>
+    <label class="field"><span>Phone (optional)</span><input type="tel" id="pph" maxlength="20" value="${esc(p.phone || '')}" placeholder="+61 4xx xxx xxx" autocomplete="off"></label>
+    <div class="row between"><span>They use WhatsApp</span><label class="toggle"><input type="checkbox" id="pwa" ${p.wa ? 'checked' : ''}><span></span></label></div>
+    <div><span class="small muted">Birthday (optional)</span><div class="grid2" style="margin-top:6px"><select id="pbd" aria-label="Birthday day"><option value="0">Day</option>${Array.from({ length: 31 }, (_, i) => `<option value="${i + 1}" ${bdd === i + 1 ? 'selected' : ''}>${i + 1}</option>`).join('')}</select><select id="pbm" aria-label="Birthday month"><option value="0">Month</option>${MON.map((m, i) => `<option value="${i + 1}" ${bm === i + 1 ? 'selected' : ''}>${m}</option>`).join('')}</select></div></div>
+    <label class="field"><span>Reach out every</span><select id="pe">${EVERY.map(([v, l]) => `<option value="${v}" ${+p.every === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+    <label class="field"><span>Note (optional)</span><input type="text" id="pnote" maxlength="60" value="${esc(p.note || '')}" placeholder="e.g. video call on Sunday"></label>
+    <button class="btn accent block" id="ok">${isNew ? 'Add person' : 'Save'}</button>
+    ${isNew ? '' : '<button class="btn danger block" id="del">Remove person</button>'}</div>`, el => {
+    $('#ok', el).onclick = () => {
+      const n = $('#pn', el).value.trim(); if (!n) return $('#pn', el).focus();
+      const d = +$('#pbd', el).value, m = +$('#pbm', el).value;
+      Object.assign(p, { name: n, phone: $('#pph', el).value.trim(), wa: $('#pwa', el).checked, every: +$('#pe', el).value, note: $('#pnote', el).value.trim(), bday: d && m ? pad(m) + '-' + pad(d) : '' });
+      const i = D.people.findIndex(x => x.id === p.id); if (i >= 0) D.people[i] = p; else D.people.push(p);
+      save(); closeSheet(); toast(isNew ? 'Person added' : 'Saved'); peopleView();
+    };
+    $('#del', el) && ($('#del', el).onclick = () => { if (!confirm(`Remove ${p.name}?`)) return; D.people = D.people.filter(x => x.id !== p.id); save(); closeSheet(); peopleView(); });
   });
-  $$('[data-ct]').forEach(b => b.onclick = () => { D.people.find(p => p.id === b.dataset.ct).last = t; markKind(t, 'comm'); save(); peopleView(); toast('Nice. Logged.'); });
-  $$('[data-delp]').forEach(b => b.onclick = () => { if (confirm('Remove this person?')) { D.people = D.people.filter(p => p.id !== b.dataset.delp); save(); peopleView(); } });
 }
 function progressView() {
   const k = todayKey(), days = Array.from({ length: 7 }, (_, i) => addDays(k, i - 6));
