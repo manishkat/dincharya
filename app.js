@@ -241,32 +241,79 @@ function tickTock() { for (let i = 0; i < 8; i++) setTimeout(tick, i * 380); }
 const SOUNDS = { bell: ['Bell', bell], chime: ['Chime', chime], tick: ['Ticking clock', tickTock] };
 const playSound = name => (SOUNDS[name] || SOUNDS.bell)[1]();
 
-/* ================= time picker: tap the hour, minutes and am/pm ================= */
+/* ================= time picker: iPhone-style rotating wheels with a click on every step ================= */
+let clickBuf;
+const hapticTick = (() => { // Android: vibrate. iPhone (iOS 18+): toggling a hidden switch gives the system haptic tap.
+  let lbl;
+  return () => {
+    if (navigator.vibrate) { navigator.vibrate(5); return; }
+    try { if (!lbl) { lbl = document.createElement('label'); lbl.setAttribute('aria-hidden', 'true'); lbl.style.cssText = 'position:fixed;left:-200px;top:0;opacity:0;pointer-events:none'; lbl.innerHTML = '<input type="checkbox" switch tabindex="-1">'; document.body.appendChild(lbl); } lbl.click(); } catch {}
+  };
+})();
+function wheelClick() { // short, crisp detent click, like the iPhone picker
+  try {
+    const c = ac(); if (c.state === 'suspended') c.resume();
+    if (!clickBuf) {
+      const n = Math.floor(c.sampleRate * .007); clickBuf = c.createBuffer(1, n, c.sampleRate); const d = clickBuf.getChannelData(0);
+      for (let i = 0; i < n; i++) { const e = Math.exp(-i / (n * .16)); d[i] = ((Math.random() * 2 - 1) * .8 + Math.sin(2 * Math.PI * 3100 * i / c.sampleRate) * .7) * e; }
+    }
+    const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+    s.buffer = clickBuf; f.type = 'highpass'; f.frequency.value = 1500; g.gain.value = .6;
+    s.connect(f).connect(g).connect(c.destination); s.start();
+  } catch {}
+  hapticTick();
+}
 function pickTime(hm, title = 'Pick a time') {
-  // Tap-only time picker: tap the hour, tap the minutes, tap am or pm. No dial and no scrolling wheel.
+  // Flick the hour, minute and am/pm wheels. Each number clicks as it passes the middle.
   return new Promise(resolve => {
-    let t = toMin(hm), done = false, me = null;
+    const ROW = 36, STEP = 19, RAD = ROW / (STEP * Math.PI / 180), h0 = Math.floor(toMin(hm) / 60), m0 = toMin(hm) % 60;
+    const cols = [
+      { key: 'h', label: 'Hour', vals: [12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11], txt: v => v, rep: 21, start: h0 % 12 },
+      { key: 'm', label: 'Minute', vals: Array.from({ length: 60 }, (_, i) => i), txt: v => pad(v), rep: 11, start: m0 },
+      { key: 'ap', label: 'am or pm', vals: ['am', 'pm'], txt: v => v, rep: 1, start: h0 >= 12 ? 1 : 0 },
+    ];
+    const sel = {};
+    let done = false, me = null, lastTick = 0;
+    const value = () => { const hh = cols[0].vals[sel.h] % 12 + (sel.ap ? 12 : 0); return pad(hh) + ':' + pad(cols[1].vals[sel.m]); };
     const finish = v => { if (done) return; done = true; me && me.isConnected && closeOne(me); resolve(v); };
-    const H = () => Math.floor(t / 60), M = () => t % 60, pm = () => H() >= 12;
-    me = sheet(`<div class="stack tp"><h2>${esc(title)}</h2><div class="tp-big" id="tpBig" aria-live="polite"></div>
-      <div><span class="small muted">Hour</span><div class="tp-hours">${[12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map(h => `<button type="button" class="tp-b" data-h="${h}">${h}</button>`).join('')}</div></div>
-      <div><span class="small muted">Minutes</span><div class="tp-mins">${[0, 15, 30, 45].map(m => `<button type="button" class="tp-b" data-m="${m}">:${pad(m)}</button>`).join('')}</div>
-        <div class="tp-fine">${[[-5, '− 5 min'], [-1, '− 1 min'], [1, '+ 1 min'], [5, '+ 5 min']].map(([d, l]) => `<button type="button" class="mini wide" data-d="${d}">${l}</button>`).join('')}</div></div>
-      <div class="seg tp-ap" role="group" aria-label="am or pm"><button type="button" data-ap="0">am</button><button type="button" data-ap="1">pm</button></div>
+    const wheels = cols.map(c => `<div class="iw iw-${c.key}" data-w="${c.key}" tabindex="0" role="listbox" aria-label="${c.label}">${Array.from({ length: c.rep }, () => c.vals.map(v => `<div class="iwi">${c.txt(v)}</div>`).join('')).join('')}</div>`).join('');
+    me = sheet(`<div class="stack tp"><div class="row between"><h2>${esc(title)}</h2><b class="tp-now" id="tpBig" aria-live="polite"></b></div>
+      <div class="iwheels"><div class="iw-band" aria-hidden="true"></div>${wheels}</div>
       <div class="grid2"><button class="btn ghost" id="tpX">Cancel</button><button class="btn accent" id="tpOk">Set time</button></div></div>`, el => {
-      const draw = () => {
-        el.querySelector('#tpBig').textContent = fmt(t);
-        $$('[data-h]', el).forEach(b => b.setAttribute('aria-pressed', +b.dataset.h % 12 === H() % 12));
-        $$('[data-m]', el).forEach(b => b.setAttribute('aria-pressed', +b.dataset.m === M()));
-        $$('[data-ap]', el).forEach(b => b.setAttribute('aria-pressed', (b.dataset.ap === '1') === pm()));
-      };
-      $$('[data-h]', el).forEach(b => b.onclick = () => { t = ((+b.dataset.h % 12) + (pm() ? 12 : 0)) * 60 + M(); tick(); draw(); });
-      $$('[data-m]', el).forEach(b => b.onclick = () => { t = H() * 60 + +b.dataset.m; tick(); draw(); });
-      $$('[data-d]', el).forEach(b => b.onclick = () => { t = (t + +b.dataset.d + 1440) % 1440; tick(); draw(); });
-      $$('[data-ap]', el).forEach(b => b.onclick = () => { t = (H() % 12 + (b.dataset.ap === '1' ? 12 : 0)) * 60 + M(); tick(); draw(); });
+      const big = el.querySelector('#tpBig'), show = () => { big.textContent = fmt(toMin(value())); };
+      cols.forEach(c => {
+        const w = el.querySelector(`[data-w="${c.key}"]`), items = w.children, n = c.vals.length, mid = Math.floor(c.rep / 2) * n;
+        let cur = mid + c.start, raf = 0, endT = 0;
+        sel[c.key] = c.start;
+        const paint = () => {
+          raf = 0; const pos = w.scrollTop / ROW, from = Math.max(0, Math.floor(pos) - 6), to = Math.min(items.length - 1, Math.ceil(pos) + 6);
+          for (let i = from; i <= to; i++) {
+            const d = i - pos, a = d * STEP, r = a * Math.PI / 180, it = items[i];
+            if (Math.abs(a) >= 90) { it.style.opacity = 0; continue; }
+            it.style.transform = `translateY(${(RAD * Math.sin(r) - d * ROW).toFixed(2)}px) perspective(400px) rotateX(${(-a).toFixed(1)}deg)`;
+            it.style.opacity = Math.max(.1, Math.pow(Math.cos(r), 1.6)).toFixed(2);
+          }
+          const idx = Math.round(pos);
+          if (idx !== cur && idx >= 0 && idx < items.length) {
+            if (items[cur]) items[cur].classList.remove('on'); cur = idx; items[cur].classList.add('on');
+            sel[c.key] = idx % n; show();
+            const t = performance.now(); if (t - lastTick > 22) { lastTick = t; wheelClick(); }
+          }
+        };
+        w.addEventListener('scroll', () => {
+          if (!raf) raf = requestAnimationFrame(paint);
+          clearTimeout(endT);
+          endT = setTimeout(() => { // keep the looping wheels away from their ends, without a visible jump
+            if (c.rep > 1) { const idx = Math.round(w.scrollTop / ROW), copy = Math.floor(idx / n); if (copy < 2 || copy > c.rep - 3) { const ni = mid + idx % n; w.scrollTop = ni * ROW; cur = ni; for (const it of w.querySelectorAll('.on')) it.classList.remove('on'); items[ni].classList.add('on'); paint(); } }
+          }, 180);
+        }, { passive: true });
+        w.addEventListener('click', e => { const it = e.target.closest('.iwi'); if (!it) return; w.scrollTo({ top: [...items].indexOf(it) * ROW, behavior: 'smooth' }); });
+        w.addEventListener('keydown', e => { const d = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0; if (!d) return; e.preventDefault(); w.scrollBy({ top: d * ROW, behavior: 'smooth' }); });
+        requestAnimationFrame(() => { w.scrollTop = cur * ROW; items[cur].classList.add('on'); paint(); });
+      });
+      show();
       el.querySelector('#tpX').onclick = () => finish(null);
-      el.querySelector('#tpOk').onclick = () => { buzz(15); finish(toHM(t)); };
-      draw();
+      el.querySelector('#tpOk').onclick = () => { buzz(15); finish(value()); };
     }, () => finish(null), true);
   });
 }

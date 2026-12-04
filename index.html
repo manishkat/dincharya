@@ -420,6 +420,16 @@ input[type=range]{accent-color:var(--accent)}
 .tp-fine{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:8px}
 .tp-fine .mini{height:38px;padding:0 4px}
 .tp-ap button{padding:12px;font-size:1rem}
+/* ---------- iPhone-style time wheels ---------- */
+.tp-now{font-family:var(--display);font-size:1.1rem;font-variant-numeric:tabular-nums;color:var(--muted)}
+.iwheels{position:relative;display:grid;grid-template-columns:1fr 1fr 1fr;height:252px;max-width:330px;width:100%;margin:0 auto;-webkit-mask-image:linear-gradient(transparent,#000 24%,#000 76%,transparent);mask-image:linear-gradient(transparent,#000 24%,#000 76%,transparent)}
+.iw-band{position:absolute;left:0;right:0;top:108px;height:36px;border-radius:10px;background:color-mix(in srgb,var(--text) 9%,transparent);pointer-events:none}
+.iw{position:relative;height:252px;overflow-y:scroll;scroll-snap-type:y mandatory;padding:108px 0;scrollbar-width:none;outline:none;-webkit-overflow-scrolling:touch;touch-action:pan-y;overscroll-behavior:contain}
+.iw::-webkit-scrollbar{display:none}
+.iw:focus-visible{box-shadow:inset 0 0 0 2px var(--accent);border-radius:10px}
+.iwi{height:36px;line-height:36px;scroll-snap-align:center;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display",system-ui,sans-serif;font-size:23px;font-weight:400;color:var(--text);font-variant-numeric:tabular-nums;cursor:pointer;user-select:none;-webkit-user-select:none;will-change:transform,opacity;backface-visibility:hidden}
+.iw-h .iwi{text-align:right;padding-right:22px}
+.iw-ap .iwi{text-align:left;padding-left:18px}
 </style>
 </head>
 <body>
