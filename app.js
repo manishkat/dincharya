@@ -880,6 +880,7 @@ function renderToday() {
   const tiles = [['meditate', '🧘', 'Meditate'], ['study', '📘', 'Study'], ['gym', '🏋️', 'Gym'], ['meals', '🍲', 'Meals'], ['journal', '✍️', 'Journal'], ['add', '➕', 'Add task']];
   $('#main').innerHTML = topbar(isToday ? greet : niceDate(k), isToday ? `${niceDate(k)} · ${U[0].toUpperCase() + U.slice(1)}` : (k < todayKey() ? 'Looking back' : 'Planning ahead'),
     `<button class="pill-btn" id="helpBtn" aria-label="How the app works">?</button><button class="pill-btn" id="remBtn" aria-label="Alerts and reminders">${ICON.bell}<span>Alerts</span></button>`) + `
+  <div class="daysearch" role="search"><span class="tq-ico" aria-hidden="true">🔍</span><input type="search" id="tq" placeholder="Search a time or task, e.g. 6pm, gym" autocomplete="off" enterkeyhint="search" aria-label="Search your day"><ul class="tq-res" id="tqr" hidden></ul></div>
   <div class="today">
     <section class="dialcol stack">
       <div class="dialwrap" id="dialwrap"><div class="dial3d">${dialSvg(plan, isToday)}
@@ -901,13 +902,13 @@ function renderToday() {
       ${plan.notes.map(n => `<div class="note">${esc(n)}</div>`).join('')}
       ${bdaysSoon(k, 1).map(p => { const n = nextBday(p, k); return `<div class="note bday-note"><span>🎂 ${n ? 'Tomorrow is' : 'Today is'} ${esc(p.name)}'s birthday</span>${n ? '' : `<span class="ct-row">${contactBtns(p)}</span>`}</div>`; }).join('')}
       <ol class="timeline ${editMode ? 'editing' : ''} ${showPast || editMode ? 'show-past' : ''}">
-        ${(() => { const nn = isToday && !editMode ? nowInPlan(plan) : -1, np = nn < 0 ? 0 : plan.blocks.filter(b => b.end <= nn).length; return np ? `<li class="past-toggle"><button id="pastBtn" aria-expanded="${showPast}">${showPast ? 'Hide' : 'Show'} earlier today · ${np}</button></li>` : ''; })()}
+        ${(() => { if (editMode) return ''; const nn = isToday ? nowInPlan(plan) : -1, np = plan.blocks.filter(b => (nn >= 0 && b.end <= nn) || (!b.free && !b.fixed && (done[b.key] || b.skipped))).length; return np ? `<li class="past-toggle"><button id="pastBtn" aria-expanded="${showPast}">${showPast ? 'Hide' : 'Show'} done and earlier · ${np}</button></li>` : ''; })()}
         ${plan.blocks.map(b => {
-          const isNow = cur && cur.b.key === b.key, d = !!done[b.key], editable = editMode && !b.free && !b.shift, past = isToday && !editMode && b.end <= nowInPlan(plan);
+          const isNow = cur && cur.b.key === b.key, d = !!done[b.key], editable = editMode && !b.free && !b.shift, past = !editMode && ((isToday && b.end <= nowInPlan(plan)) || (!b.free && !b.fixed && (d || b.skipped)));
           return `<li class="tblock ${past ? 'is-past' : ''} ${b.fixed ? 'fixed' : ''} ${b.free ? 'free' : ''} ${isNow ? 'is-now' : ''} ${d ? 'is-done' : ''} ${b.skipped ? 'is-skip' : ''}" style="--c:${b.color}" data-key="${esc(b.key)}">
             ${editable ? `<button class="t t-edit" data-mv="${esc(b.key)}" aria-label="Move ${esc(b.name)}">${fmt(b.start)}</button>` : `<span class="t">${fmt(b.start)}</span>`}<span class="bar"></span>
-            <div class="body"><div class="n">${b.free ? '' : esc(b.icon) + ' '}${esc(b.name)}</div><div class="m">${dur(b.end - b.start)}${b.inside ? ' · during your shift' : ''}${b.kind === 'diet' && mlog[b.meal] && mlog[b.meal] !== 'Ate' ? ' · ' + esc(mlog[b.meal]) : ''}${b.kind === 'gym' && gp ? ' · ' + esc(gp.name) : ''}${b.moved ? ' · moved' : ''}${b.skipped ? ' · skipped' : ''}${isNow ? ' · now' : ''}</div>
-            ${editable ? `<div class="edit-row"><button class="mini" data-len="${esc(b.key)}" data-d="-5" aria-label="Shorter">−</button><button class="mini" data-len="${esc(b.key)}" data-d="5" aria-label="Longer">+</button><button class="mini wide" data-sk="${esc(b.key)}">${b.skipped ? 'Bring back' : 'Skip'}</button>${b.moved || b.extra ? `<button class="mini wide" data-rs="${esc(b.key)}">${b.extra ? 'Delete' : 'Reset'}</button>` : ''}</div>` : ''}${!editMode && !b.skipped && !d && ['diet', 'reading', 'gym'].includes(b.kind) ? `<div class="edit-row"><button class="mini wide qlog" data-qlog="${esc(b.key)}">${{ diet: 'Log meal', reading: 'Log pages', gym: 'Start workout' }[b.kind]}</button></div>` : ''}</div>
+            <div class="body"><div class="n">${b.free ? '' : esc(b.icon) + ' '}${esc(b.name)}</div><div class="m">${fmt(b.start)} – ${fmt(b.end)} · ${dur(b.end - b.start)}${b.inside ? ' · during your shift' : ''}${b.kind === 'diet' && mlog[b.meal] && mlog[b.meal] !== 'Ate' ? ' · ' + esc(mlog[b.meal]) : ''}${b.kind === 'gym' && gp ? ' · ' + esc(gp.name) : ''}${b.moved ? ' · moved' : ''}${b.skipped ? ' · skipped' : ''}${isNow ? ' · now' : ''}</div>
+            ${editable ? `<div class="edit-row"><button class="mini wide" data-mv="${esc(b.key)}" aria-label="Change start of ${esc(b.name)}">Start ${fmt(b.start)}</button><button class="mini wide" data-me="${esc(b.key)}" aria-label="Change end of ${esc(b.name)}">End ${fmt(b.end)}</button><button class="mini" data-len="${esc(b.key)}" data-d="-5" aria-label="Shorter">−</button><button class="mini" data-len="${esc(b.key)}" data-d="5" aria-label="Longer">+</button><button class="mini wide" data-sk="${esc(b.key)}">${b.skipped ? 'Bring back' : 'Skip'}</button>${b.moved || b.extra ? `<button class="mini wide" data-rs="${esc(b.key)}">${b.extra ? 'Delete' : 'Reset'}</button>` : ''}</div>` : ''}${!editMode && !b.skipped && !d && ['diet', 'reading', 'gym'].includes(b.kind) ? `<div class="edit-row"><button class="mini wide qlog" data-qlog="${esc(b.key)}">${{ diet: 'Log meal', reading: 'Log pages', gym: 'Start workout' }[b.kind]}</button></div>` : ''}</div>
             ${b.fixed || b.free ? '<span></span>' : `<button class="check" role="checkbox" aria-checked="${d}" aria-label="Mark ${esc(b.name)} done" data-check="${esc(b.key)}">${ICON.check}</button>`}
           </li>`; }).join('')}
         <li class="tblock fixed" style="--c:var(--sleep)"><span class="t">${fmt(plan.B)}</span><span class="bar"></span><div class="body"><div class="n">😴 Sleep</div><div class="m">${dur(plan.W + 1440 - plan.B)} · until ${fmt(plan.W + 1440)}</div></div><span></span></li>
@@ -918,7 +919,7 @@ function renderToday() {
   bindLock($('#main'));
   tilt($('#dialwrap'));
   $$('[data-day]').forEach(b => b.onclick = () => { const n = +b.dataset.day; viewDay = n === 0 ? null : addDays(k, n); if (viewDay === todayKey()) viewDay = null; renderToday(); });
-  $$('[data-check]').forEach(b => b.onclick = e => { e.stopPropagation(); const key = b.dataset.check; D.done[k] = D.done[k] || {}; D.done[k][key] = !D.done[k][key]; if (!D.done[k][key]) delete D.done[k][key]; else { buzz(12); tick(); } save(); renderToday(); });
+  $$('[data-check]').forEach(b => b.onclick = e => { e.stopPropagation(); const key = b.dataset.check, bl = plan.blocks.find(x => x.key === key); D.done[k] = D.done[k] || {}; if (D.done[k][key]) { delete D.done[k][key]; save(); return renderToday(); } finishWithCheck(k, plan, [key], bl.name, bl.end, renderToday); });
   const open = key => { const b = plan.blocks.find(x => x.key === key); if (b && !b.free) blockSheet(k, b); };
   $$('.tblock[data-key]').forEach(el => el.onclick = e => { if (Date.now() - justDragged < 500 || e.target.closest('.mini,.t-edit,.check')) return; open(el.dataset.key); });
   enableDial(k, plan); enableListDrag(k, plan);
@@ -929,7 +930,7 @@ function renderToday() {
   $('#addTask2') && ($('#addTask2').onclick = () => extraSheet(k));
   $$('[data-qlog]').forEach(x => x.onclick = e => { e.stopPropagation(); const bl = plan.blocks.find(y => y.key === x.dataset.qlog); if (bl.kind === 'gym') { tab = 'focus'; focusMode = 'gym'; gymDay = null; render(); scrollTo(0, 0); } else (bl.kind === 'diet' ? mealLogSheet : readLogSheet)(k, bl, renderToday); });
   bindContact($('#main'), renderToday);
-  bindPlanCard(k, plan);
+  bindPlanCard(k, plan); bindDaySearch(k, plan);
   $('#pastBtn') && ($('#pastBtn').onclick = () => { showPast = !showPast; renderToday(); });
   $$('[data-tile]').forEach(b => b.onclick = () => {
     buzz(8); const t = b.dataset.tile;
@@ -938,6 +939,7 @@ function renderToday() {
     render(); scrollTo(0, 0);
   });
   $$('[data-mv]').forEach(b => b.onclick = async e => { e.stopPropagation(); const bl = plan.blocks.find(x => x.key === b.dataset.mv); const v = await pickTime(toHM(bl.start), `Move ${bl.name}`); if (v) { moveBlock(k, bl, v, bl.end - bl.start); renderToday(); } });
+  $$('[data-me]').forEach(b => b.onclick = async e => { e.stopPropagation(); const bl = plan.blocks.find(x => x.key === b.dataset.me); const v = await pickTime(toHM(bl.end), `${bl.name} ends`); if (v) { const len = ((toMin(v) - bl.start) % 1440 + 1440) % 1440 || 5; moveBlock(k, bl, toHM(bl.start), Math.max(5, len)); renderToday(); } });
   $$('[data-len]').forEach(b => b.onclick = e => { e.stopPropagation(); const bl = plan.blocks.find(x => x.key === b.dataset.len); const len = Math.max(5, bl.end - bl.start + +b.dataset.d); moveBlock(k, bl, toHM(bl.start), len); tick(); renderToday(); });
   $$('[data-sk]').forEach(b => b.onclick = e => { e.stopPropagation(); D.skip[k] = D.skip[k] || {}; if (D.skip[k][b.dataset.sk]) delete D.skip[k][b.dataset.sk]; else D.skip[k][b.dataset.sk] = true; save(); renderToday(); });
   $$('[data-rs]').forEach(b => b.onclick = e => { e.stopPropagation(); const key = b.dataset.rs; if (key.startsWith('x:')) D.extras[k] = (D.extras[k] || []).filter(x => 'x:' + x.id !== key); else if (key.startsWith('p:')) { const t = ((D.dayplan[k] || {}).tasks || []).find(t => key.startsWith('p:' + t.id)); if (t) delete t.start; } else if (D.moves[k]) { delete D.moves[k][key]; if (key === 'ready' || key === 'go0') { delete D.moves[k].ready; delete D.moves[k].go0; } } save(); renderToday(); });
@@ -1092,17 +1094,123 @@ function tilt(el) { // gentle 3D tilt of the dial that follows your finger or mo
   el.onpointermove = e => { if (e.pointerType === 'touch' || e.buttons) return; const r = el.getBoundingClientRect(), x = (e.clientX - r.left) / r.width - .5, y = (e.clientY - r.top) / r.height - .5; inner.style.transform = `rotateX(${(-y * 10).toFixed(2)}deg) rotateY(${(x * 10).toFixed(2)}deg)`; };
   el.onpointerleave = () => { inner.style.transform = ''; };
 }
+/* ---------- adding things quickly: suggestions as you type, icons to tap, colours picked for you ---------- */
+const ICONS = ['📌', '🏋️', '💪', '🏃', '🚶', '🧘', '🙏', '📘', '📝', '💻', '📖', '🎓', '🍳', '🍲', '🥗', '☕', '🛒', '🧹', '🧺', '🍽️', '💊', '🩺', '🦷', '💈', '🚗', '🚌', '✈️', '📞', '💬', '❤️', '👨‍👩‍👧', '🧒', '🐾', '🎨', '🎸', '🎮', '📺', '⚽', '🏏', '🏊', '🚴', '🌱', '💰', '🧾', '📨', '🗓️', '🛠️', '🧴', '😴', '🎉', '⭐'];
+const HABITS = [ // common everyday tasks for students, workers, parents and everyone else: name, icon, minutes, priority (3 must, 2 should, 1 nice)
+  ['Doctor appointment', '🩺', 60, 3], ['Dentist', '🦷', 60, 3], ['Take medicine', '💊', 5, 3], ['Pharmacy', '💊', 20, 2], ['Haircut', '💈', 45, 1], ['Bank visit', '💰', 30, 2], ['Post office', '📨', 20, 2],
+  ['School pickup', '🧒', 30, 3], ['School drop-off', '🧒', 30, 3], ["Kids' homework", '🧒', 30, 2], ['Walk the dog', '🐾', 30, 2], ['Feed pets', '🐾', 10, 2],
+  ['Class or lecture', '🎓', 90, 3], ['Tutorial', '🎓', 60, 3], ['Lab session', '🔬', 120, 3], ['Group project meeting', '👥', 60, 3], ['Exam preparation', '📝', 120, 3], ['Library', '📖', 90, 2], ['Driving lesson', '🚗', 60, 2], ['Language class', '🗣️', 60, 2],
+  ['Team meeting', '🗓️', 60, 3], ['Job interview', '💼', 60, 3], ['Update resume', '📄', 45, 2], ['Update LinkedIn', '💻', 20, 1], ['Delivery shift', '🛵', 180, 2],
+  ['Breakfast', '🍳', 20, 2], ['Lunch', '🥗', 30, 2], ['Dinner', '🍲', 30, 2], ['Cook dinner', '🍳', 45, 2], ['Coffee with a friend', '☕', 60, 1], ['Date night', '❤️', 120, 2], ['Visit family', '👨‍👩‍👧', 120, 2], ['Call mum', '📞', 20, 2], ['Call dad', '📞', 20, 2], ['Video call family', '📞', 30, 2], ['Birthday party', '🎉', 180, 2],
+  ['Temple or church', '🙏', 60, 2], ['Volunteer', '🤝', 120, 1], ['Shower', '🚿', 15, 2], ['Clean bathroom', '🧽', 30, 2], ['Vacuum', '🧹', 20, 2], ['Change bed sheets', '🛏️', 15, 1], ['Take out the bins', '🗑️', 5, 2], ['Water plants', '🌱', 10, 1],
+  ['Car wash', '🚗', 30, 1], ['Car service', '🔧', 120, 2], ['Fill up fuel', '⛽', 15, 2], ['Pay rent', '🏠', 10, 3], ['Clothes shopping', '🛍️', 60, 1], ['Morning walk', '🚶', 30, 2], ['Evening walk', '🚶', 30, 2],
+  ['Football training', '⚽', 90, 2], ['Football match', '⚽', 120, 2], ['Cricket', '🏏', 120, 1], ['Basketball', '🏀', 60, 1], ['Badminton', '🏸', 60, 1], ['Yoga class', '🧘', 60, 2], ['Podcast', '🎧', 30, 1], ['Watch a movie', '📺', 120, 1], ['Gaming', '🎮', 60, 1], ['Photography', '📷', 60, 1],
+];
+function allSuggestions() { // the task library plus everyday habits, no duplicates
+  const out = [], seen = new Set();
+  for (const [, items] of ROUTINE_LIB) for (const [n, ic, , mins, , , , pr] of items) if (!seen.has(n.toLowerCase())) { seen.add(n.toLowerCase()); out.push([n, ic, mins, pr || 2]); }
+  for (const h of HABITS) if (!seen.has(h[0].toLowerCase())) { seen.add(h[0].toLowerCase()); out.push(h); }
+  return out;
+}
+function bindSuggest(input, box, onPick) { // type one letter and matching tasks pop up
+  const list = allSuggestions();
+  const show = () => {
+    const q = input.value.trim().toLowerCase(); if (!q) { box.innerHTML = ''; box.hidden = true; return; }
+    const hits = list.filter(([n]) => n.toLowerCase().startsWith(q)).concat(list.filter(([n]) => !n.toLowerCase().startsWith(q) && n.toLowerCase().includes(q))).slice(0, 7);
+    box.hidden = !hits.length;
+    box.innerHTML = hits.map(([n, ic, mins], i) => `<li><button type="button" data-sg="${i}"><span>${ic}</span><b>${esc(n)}</b><small>${dur(mins)}</small></button></li>`).join('');
+    $$('[data-sg]', box).forEach(b => b.onpointerdown = e => { e.preventDefault(); const h = hits[+b.dataset.sg]; input.value = h[0]; box.hidden = true; box.innerHTML = ''; tick(); onPick && onPick(h); });
+  };
+  input.addEventListener('input', show);
+  input.addEventListener('blur', () => setTimeout(() => { box.hidden = true; }, 150));
+}
+const iconStrip = (cur, id) => `<div class="icon-strip" id="${id}" role="radiogroup" aria-label="Icon">${(ICONS.includes(cur) ? ICONS : [cur, ...ICONS]).map(ic => `<button type="button" role="radio" data-icon="${ic}" aria-checked="${ic === cur}">${ic}</button>`).join('')}</div>`;
+function bindIcons(root, id, onPick) {
+  const strip = $('#' + id, root);
+  $$('[data-icon]', strip).forEach(b => b.onclick = () => { $$('[data-icon]', strip).forEach(x => x.setAttribute('aria-checked', x === b)); onPick(b.dataset.icon); tick(); });
+  const on = $('[aria-checked=true]', strip); on && on.scrollIntoView({ inline: 'center', block: 'nearest' });
+}
+function autoColor(skipColor) { // the colour used least so far, so every task looks different
+  const used = new Map(COLORS.map(c => [c, 0]));
+  for (const c of D.cats) if (used.has(c.color)) used.set(c.color, used.get(c.color) + 1);
+  for (const k in D.extras) for (const x of D.extras[k] || []) if (used.has(x.color)) used.set(x.color, used.get(x.color) + 1);
+  return [...used].filter(([c]) => c !== skipColor).sort((a, b) => a[1] - b[1])[0][0];
+}
+function finishWithCheck(k, plan, keys, name, end, after) { // ticking before the time is up asks first
+  const doIt = () => { const dn = (D.done[k] = D.done[k] || {}); keys.forEach(x => { dn[x] = true; }); buzz(12); tick(); save(); after(); };
+  const left = k === todayKey() ? end - nowInPlan(plan) : 0;
+  if (left <= 0) return doIt();
+  sheet(`<div class="stack" data-nofocus><h2>${esc(name)}</h2><p style="margin:0">There's still <b>${dur(left)}</b> left for this, until ${fmt(end)}. What would you like to do?</p>
+    <button class="btn accent block" id="cdDone">✓ I've done it</button><button class="btn ghost block" id="cdSkip">Skip it for today</button><button class="btn ghost block" id="cdNo">Not yet</button></div>`, el => {
+    $('#cdDone', el).onclick = () => { closeSheet(); doIt(); };
+    $('#cdSkip', el).onclick = () => { closeSheet(); D.skip[k] = D.skip[k] || {}; keys.forEach(x => { D.skip[k][x] = true; }); save(); toast(`${name} skipped for today`); after(); };
+    $('#cdNo', el).onclick = closeSheet;
+  });
+}
+function parseTimeQ(q) { // "6", "6pm", "6:30 am", "18:00" → minutes (both am and pm when unclear)
+  const m = q.trim().toLowerCase().replace(/\./g, '').match(/^(\d{1,2})(?::?(\d{2}))?\s*(am|pm|a|p)?$/); if (!m) return null;
+  let h = +m[1], mi = +(m[2] || 0); if (h > 23 || mi > 59) return null;
+  if (m[3]) { const pm = m[3][0] === 'p'; if (h === 12) h = 0; return [(h + (pm ? 12 : 0)) * 60 + mi]; }
+  return h >= 13 || h === 0 ? [h * 60 + mi] : [h * 60 + mi, (h % 12 + 12) * 60 + mi];
+}
+function bindDaySearch(k, plan) {
+  const inp = $('#tq'), box = $('#tqr'); if (!inp) return;
+  const inDay = m => { while (m < plan.W) m += 1440; while (m >= plan.W + 1440) m -= 1440; return m; };
+  inp.addEventListener('input', () => {
+    const q = inp.value.trim(); if (!q) { box.hidden = true; box.innerHTML = ''; return; }
+    const times = parseTimeQ(q), ql = q.toLowerCase();
+    let hits = plan.blocks.filter(b => !b.free && (times ? times.some(t => { const m = inDay(t); return m >= b.start && m < b.end; }) : b.name.toLowerCase().includes(ql)));
+    if (times && !hits.length) hits = plan.blocks.filter(b => b.free && times.some(t => { const m = inDay(t); return m >= b.start && m < b.end; }));
+    box.hidden = false;
+    box.innerHTML = hits.slice(0, 8).map(b => `<li><button type="button" data-go="${esc(b.key)}"><span>${b.free ? '🕊️' : esc(b.icon || '')}</span><b>${esc(b.free ? 'Free time' : b.name)}</b><small>${fmt(b.start)} – ${fmt(b.end)}</small></button></li>`).join('') || `<li class="tq-none">Nothing found for "${esc(q)}"</li>`;
+    $$('[data-go]', box).forEach(b => b.onclick = () => {
+      const key = b.dataset.go; let li = $(`.tblock[data-key="${CSS.escape(key)}"]`);
+      if (li && !li.offsetParent) { showPast = true; renderToday(); li = $(`.tblock[data-key="${CSS.escape(key)}"]`); }
+      else { inp.value = ''; box.hidden = true; inp.blur(); }
+      if (li) { li.scrollIntoView({ behavior: 'smooth', block: 'center' }); li.classList.remove('flash'); void li.offsetWidth; li.classList.add('flash'); }
+    });
+  });
+  inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); const f = $('[data-go]', box); f && f.click(); } if (e.key === 'Escape') { inp.value = ''; box.hidden = true; } });
+}
+function addJobSheet(after) {
+  sheet(`<div class="stack"><h2>Add a job</h2><label class="field"><span>Job name</span><input type="text" id="jnN" maxlength="24" placeholder="e.g. Bunnings, Kmart, Uber Eats"></label>
+    <label class="field"><span>Travel time each way (minutes, optional)</span><input type="number" id="jnT" min="0" max="180" inputmode="numeric" placeholder="${D.settings.commute}"></label>
+    <p class="small muted" style="margin:0">A colour is picked for you. Change shift types later in Jobs & shift types.</p>
+    <button class="btn accent block" id="jnOk">Add job</button></div>`, el => {
+    $('#jnOk', el).onclick = () => {
+      const n = $('#jnN', el).value.trim(); if (!n) return $('#jnN', el).focus();
+      const usedC = D.settings.jobs.map(j => j.color), color = COLORS.find(c => !usedC.includes(c)) || COLORS[D.settings.jobs.length % COLORS.length], t = $('#jnT', el).value;
+      const j = { id: uid(), name: n, color, travel: t === '' ? null : Math.max(0, +t) }; D.settings.jobs.push(j);
+      if (!D.settings.presets.some(p => p.job === j.id)) D.settings.presets.push({ id: uid(), job: j.id, name: 'Shift', start: '09:00', end: '17:00' });
+      save(); closeSheet(); toast(`${n} added`); after && after();
+    };
+  });
+}
+
 function extraSheet(k, x) {
-  const isNew = !x; x = x || { id: uid(), name: '', icon: '📌', start: toHM(Math.ceil(nowMin() / 15) * 15 + 15), mins: 30, color: '#E07A3F' };
-  sheet(`<div class="stack"><h2>${isNew ? 'Add a task' : 'Edit task'}</h2><p class="muted small">Just for ${niceDate(k)}. Your routines move around it.</p>
-    <div class="row"><label class="field" style="width:72px"><span>Icon</span><input type="text" id="xi" value="${esc(x.icon)}" maxlength="4" style="text-align:center;font-size:1.2rem"></label><label class="field" style="flex:1"><span>What</span><input type="text" id="xn" value="${esc(x.name)}" maxlength="40" placeholder="e.g. Doctor, Gym, Assignment"></label></div>
-    <div class="grid2"><label class="field"><span>Start</span>${timeBtn('xs', x.start, 'aria-label="Task start"')}</label><label class="field"><span>Minutes</span><input type="number" id="xm" min="5" max="600" step="5" value="${x.mins}"></label></div>
-    <div class="swatches">${COLORS.map(c => `<button style="background:${c}" data-xc="${c}" aria-pressed="${x.color === c}" aria-label="Colour"></button>`).join('')}</div>
+  const isNew = !x; x = x ? { ...x } : { id: uid(), name: '', icon: '📌', start: toHM(Math.ceil(nowMin() / 15) * 15 + 15), mins: 30, color: autoColor() };
+  sheet(`<div class="stack" data-nofocus><h2>${isNew ? 'Add a task' : 'Edit task'}</h2><p class="muted small" style="margin:0">Just for ${niceDate(k)}. Your routines move around it.</p>
+    <label class="field sugg-wrap"><span>What</span><input type="text" id="xn" value="${esc(x.name)}" maxlength="40" placeholder="Start typing, e.g. Doctor, Gym, Class" autocomplete="off"><ul class="sugg" id="xsg" hidden></ul></label>
+    <div><span class="small muted">Icon</span>${iconStrip(x.icon, 'xic')}</div>
+    <div class="grid2"><label class="field"><span>Starts</span>${timeBtn('xs', x.start, 'aria-label="Task starts"')}</label><label class="field"><span>Ends</span>${timeBtn('xe', toHM(toMin(x.start) + x.mins), 'aria-label="Task ends"')}</label></div>
+    <div class="small muted" id="xlen"></div>
     <button class="btn accent block" id="ok">${isNew ? 'Add task' : 'Save task'}</button></div>`, el => {
-    $$('[data-xc]', el).forEach(b => b.onclick = () => { x.color = b.dataset.xc; $$('[data-xc]', el).forEach(y => y.setAttribute('aria-pressed', y === b)); });
+    const len = () => { const m = ((toMin($('#xe', el).dataset.time) - toMin($('#xs', el).dataset.time)) % 1440 + 1440) % 1440; return m || 1440; };
+    const show = () => { $('#xlen', el).textContent = 'Takes ' + dur(len()); };
+    const setEnd = mins => { const b = $('#xe', el), v = toHM(toMin($('#xs', el).dataset.time) + mins); b.dataset.time = v; b.textContent = fmt(toMin(v)); show(); };
+    $('#xs', el).addEventListener('change', () => setEnd(x.mins)); // moving the start keeps the length
+    $('#xe', el).addEventListener('change', () => { x.mins = len(); show(); });
+    show();
+    bindIcons(el, 'xic', ic => { x.icon = ic; });
+    bindSuggest($('#xn', el), $('#xsg', el), ([, ic, mins]) => {
+      x.icon = ic; x.mins = mins; setEnd(mins);
+      const strip = $('#xic', el); if (!$(`[data-icon="${ic}"]`, strip)) { strip.insertAdjacentHTML('afterbegin', `<button type="button" role="radio" data-icon="${ic}">${ic}</button>`); bindIcons(el, 'xic', i => { x.icon = i; }); }
+      $$('[data-icon]', strip).forEach(b => b.setAttribute('aria-checked', b.dataset.icon === ic)); $(`[data-icon="${ic}"]`, strip).scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' });
+    });
+    if (isNew) setTimeout(() => $('#xn', el).focus(), 60);
     $('#ok', el).onclick = () => {
       x.name = $('#xn', el).value.trim(); if (!x.name) { $('#xn', el).focus(); return; }
-      x.icon = $('#xi', el).value.trim() || '📌'; x.start = $('#xs', el).dataset.time; x.mins = Math.max(5, +$('#xm', el).value || 30);
+      x.start = $('#xs', el).dataset.time; x.mins = Math.max(5, len());
       D.extras[k] = (D.extras[k] || []).filter(y => y.id !== x.id); D.extras[k].push(x); save(); closeSheet(); toast(isNew ? 'Task added' : 'Task saved');
       tab = 'today'; viewDay = k === todayKey() ? null : k; render();
     };
@@ -1122,17 +1230,17 @@ function blockSheet(k, b) {
     ${b.shift ? '<p class="muted">This block comes from your shift. Change it in Work today.</p><button class="btn block" id="toShift">Change this day\'s shifts</button>' : `
     ${go ? `<button class="btn accent block" id="go">${go[0]}</button>` : ''}
     <div class="grid2"><button class="btn ghost" id="done">${d ? 'Mark not done' : 'Mark done'}</button><button class="btn ghost" id="skip">${b.skipped ? 'Bring back' : 'Skip today'}</button></div>
-    <div class="grid2"><label class="field"><span>Start</span>${timeBtn('bs', toHM(b.start), 'aria-label="New start time"')}</label><label class="field"><span>Minutes</span><input type="number" id="bm" min="5" max="600" step="5" value="${b.end - b.start}"></label></div>
+    <div class="grid2"><label class="field"><span>Starts</span>${timeBtn('bs', toHM(b.start), 'aria-label="New start time"')}</label><label class="field"><span>Ends</span>${timeBtn('be', toHM(b.end), 'aria-label="New end time"')}</label></div>
     ${b.moved ? '<button class="btn ghost block" id="reset">Put back where the planner had it</button>' : ''}
     ${b.work ? '<p class="small muted" style="margin:0">Getting ready and travel stay before your shift. Moving one moves the other with it.</p>' : b.extra ? '<button class="btn danger block" id="delx">Delete this task</button>' : b.ptask ? '<button class="btn ghost block" id="chp">Change this day\'s plan</button>' : '<button class="btn ghost block" id="edit">Edit this routine for every day</button>'}`}</div>`, el => {
     const q = s => $(s, el);
     bindContact(el, () => {}); $$('[data-ct]', el).forEach(x => x.onclick = () => { contacted(x.dataset.ct); x.textContent = 'Done'; x.disabled = true; });
     q('#toShift') && (q('#toShift').onclick = () => { closeSheet(); daySheet(k, renderToday); });
     q('#go') && (q('#go').onclick = () => { closeSheet(); go[1](); render(); });
-    q('#done') && (q('#done').onclick = () => { D.done[k] = D.done[k] || {}; if (d) delete D.done[k][b.key]; else D.done[k][b.key] = true; save(); closeSheet(); renderToday(); });
+    q('#done') && (q('#done').onclick = () => { D.done[k] = D.done[k] || {}; closeSheet(); if (d) { delete D.done[k][b.key]; save(); renderToday(); } else finishWithCheck(k, buildDay(k), [b.key], b.name, b.end, renderToday); });
     q('#skip') && (q('#skip').onclick = () => { D.skip[k] = D.skip[k] || {}; if (b.skipped) delete D.skip[k][b.key]; else D.skip[k][b.key] = true; save(); closeSheet(); renderToday(); });
-    const apply = () => { moveBlock(k, b, q('#bs').dataset.time, Math.max(5, +q('#bm').value || 5)); closeSheet(); renderToday(); toast('Plan updated'); };
-    q('#bs') && q('#bs').addEventListener('change', apply); q('#bm') && (q('#bm').onchange = apply);
+    const apply = useEnd => { const s = q('#bs').dataset.time, len = useEnd ? ((toMin(q('#be').dataset.time) - toMin(s)) % 1440 + 1440) % 1440 || 5 : b.end - b.start; moveBlock(k, b, s, Math.max(5, len)); closeSheet(); renderToday(); toast('Plan updated'); };
+    q('#bs') && q('#bs').addEventListener('change', () => apply(false)); q('#be') && q('#be').addEventListener('change', () => apply(true));
     q('#reset') && (q('#reset').onclick = () => { if (b.ptask) { const t = D.dayplan[k].tasks.find(t => t.id === b.ptask); if (t) delete t.start; } else { delete D.moves[k][b.key]; if (b.key === 'ready' || b.key === 'go0') { delete D.moves[k].ready; delete D.moves[k].go0; } } save(); closeSheet(); renderToday(); });
     q('#chp') && (q('#chp').onclick = () => { closeSheet(); planSheet(k); });
     q('#delx') && (q('#delx').onclick = () => { D.extras[k] = (D.extras[k] || []).filter(x => x.id !== b.extra); save(); closeSheet(); renderToday(); });
@@ -1230,7 +1338,7 @@ function renderWeek() {
   $('#main').innerHTML = topbar('Roster', `${s.getDate()} ${MON[s.getMonth()]} – ${e.getDate()} ${MON[e.getMonth()]}`) + `
   <div class="stack" style="max-width:760px">
     <div class="row between"><button class="btn ghost sm" id="pw" aria-label="Previous week">‹</button><b class="week-label">${rel === 0 ? 'This week' : rel === 1 ? 'Next week' : rel === -1 ? 'Last week' : `${s.getDate()} ${MON[s.getMonth()]}`}</b><button class="btn ghost sm" id="nw" aria-label="Next week">›</button></div>
-    ${allJobs.length > 1 ? `<div class="seg roster-filter" role="group" aria-label="Show jobs"><button data-rj="all" aria-pressed="${!one}">All</button>${allJobs.map(j => `<button data-rj="${j.id}" aria-pressed="${rosterJob === j.id}"><span class="dot" style="background:${j.color};display:inline-block;margin-right:6px"></span>${esc(j.name)}</button>`).join('')}</div>` : ''}
+    <div class="roster-top">${allJobs.length > 1 ? `<div class="seg roster-filter" role="group" aria-label="Show jobs"><button data-rj="all" aria-pressed="${!one}">All</button>${allJobs.map(j => `<button data-rj="${j.id}" aria-pressed="${rosterJob === j.id}"><span class="dot" style="background:${j.color};display:inline-block;margin-right:6px"></span>${esc(j.name)}</button>`).join('')}</div>` : ''}<button class="btn ghost sm addjob" id="addJobTop">+ Add job</button></div>
     <div class="job-cards" style="--cols:${jobs.length}">${jobs.map(j => `<div class="job-card" style="--jc:${j.color}"><span class="jc-name">${esc(j.name)}</span><b>${hrs(mins[j.id])}</b><span class="small muted">${count[j.id]} shift${count[j.id] === 1 ? '' : 's'}</span></div>`).join('')}
       ${!one && jobs.length > 1 ? `<div class="job-card total"><span class="jc-name">Total</span><b>${hrs(all)}</b><span class="small muted">this week</span></div>` : ''}</div>
     <div class="roster card" style="--cols:${jobs.length}">
@@ -1247,6 +1355,7 @@ function renderWeek() {
   $$('[data-cell]').forEach(b => b.onclick = () => { const [k, j] = b.dataset.cell.split('|'); cellSheet(k, j); });
   $$('[data-plan]').forEach(b => b.onclick = () => { viewDay = b.dataset.plan === todayKey() ? null : b.dataset.plan; tab = 'today'; render(); scrollTo(0, 0); });
   $$('[data-rj]').forEach(b => b.onclick = () => { rosterJob = b.dataset.rj; renderWeek(); });
+  $('#addJobTop').onclick = () => addJobSheet(renderWeek);
   const asSaved = x => ({ job: x.job, name: x.name, start: toHM(x.start), end: toHM(x.end) });
   const keepOthers = k => one ? shiftsFor(k).filter(x => x.job !== J.id).map(asSaved) : []; // in one-job view, other jobs are left alone
   const setDay = (k, list) => { D.overrides[k] = list.length ? { shifts: list } : { off: true }; };
@@ -1844,7 +1953,7 @@ function planCard(k, plan, isToday) {
   const tom = isToday && evening ? `<button class="btn ${D.dayplan[tk] ? 'ghost' : 'accent'} sm" data-plan="${tk}">🌙 ${D.dayplan[tk] ? "Change tomorrow's plan" : 'Plan tomorrow'}</button>` : '';
   const row = it => `<li class="prow ${it.done ? 'is-done' : ''} ${it.out ? 'is-out' : ''}" style="--c:${PRIO[it.lv].color}">
       <span class="ptime">${it.out ? '—' : fmt(it.start).replace(' ', '<small>') + '</small>'}</span>
-      <div class="ptxt"><b>${esc(it.name)}</b><span class="small muted">${it.out ? `Doesn't fit · ${dur(it.mins)}` : `${dur(it.mins)}${it.blocks.length > 1 ? ` in ${it.blocks.length} parts` : ''}`}</span></div>
+      <div class="ptxt"><b>${esc(it.name)}</b><span class="small muted">${it.out ? `Doesn't fit · ${dur(it.mins)}` : `${fmt(it.start)} – ${fmt(Math.max(...it.blocks.map(b => b.end)))} · ${dur(it.mins)}${it.blocks.length > 1 ? ` in ${it.blocks.length} parts` : ''}`}</span></div>
       ${it.out ? (it.task ? `<button class="mini wide" data-pmove="${it.task}">Move to tomorrow</button>` : '<span class="small muted">Not today</span>') : `<button class="check" role="checkbox" aria-checked="${it.done}" data-pdone="${it.id}" aria-label="Mark ${esc(it.name)} done" style="--c:${PRIO[it.lv].color}">${ICON.check}</button>`}</li>`;
   const groups = [1, 2, 3].map(lv => { const its = open.filter(i => i.lv === lv); return its.length ? `<div class="pgroup" style="--c:${PRIO[lv].color}"><div class="pghead"><span class="pnum sm">${lv}</span>${PRIO[lv].name}<span class="pgcount">${its.length}</span></div><ol class="plist">${its.map(row).join('')}</ol></div>` : ''; }).join('');
   return `<div class="card plan-card stack">
@@ -1861,7 +1970,8 @@ function bindPlanCard(k, plan) {
   $$('[data-pdone]').forEach(b => b.onclick = () => {
     const it = prioItems(k, plan).find(i => i.id === b.dataset.pdone); if (!it) return;
     const dn = (D.done[k] = D.done[k] || {});
-    it.blocks.forEach(x => { if (it.done) delete dn[x.key]; else dn[x.key] = true; }); if (!it.done) { buzz(12); tick(); } save(); renderToday();
+    if (it.done) { it.blocks.forEach(x => { delete dn[x.key]; }); save(); return renderToday(); }
+    finishWithCheck(k, plan, it.blocks.filter(x => !dn[x.key]).map(x => x.key), it.name, Math.max(...it.blocks.map(x => x.end)), renderToday);
   });
   $$('[data-pmove]').forEach(b => b.onclick = () => taskToTomorrow(k, b.dataset.pmove));
 }
@@ -2102,25 +2212,30 @@ function routineView() {
   $$('[data-rl]').forEach(b => b.onclick = () => { const c = D.cats.find(c => c.id === b.dataset.rl), i = TASK_LENS.findIndex(v => v >= c.mins); c.mins = TASK_LENS[(i + (TASK_LENS[i] === c.mins ? 1 : 0)) % TASK_LENS.length]; if (c.mins > 60 && c.kind !== 'gym') c.split = true; save(); tick(); routineView(); });
 }
 function catSheet(c) {
-  const isNew = !c; c = c ? JSON.parse(JSON.stringify(c)) : { id: uid(), name: '', icon: '⭐', color: COLORS[6], mins: 20, anchor: 'any', prio: 2, kind: 'custom', days: [0, 1, 2, 3, 4, 5, 6], on: true, split: false };
-  sheet(`<div class="stack"><h2>${isNew ? 'New routine' : 'Edit routine'}</h2>
-    <div class="row"><label class="field" style="width:72px"><span>Icon</span><input type="text" id="ci" value="${esc(c.icon)}" maxlength="4" style="text-align:center;font-size:1.2rem"></label><label class="field" style="flex:1"><span>Name</span><input type="text" id="cn" value="${esc(c.name)}" maxlength="40" placeholder="e.g. Gym, Prayer, Walk"></label></div>
+  const isNew = !c; c = c ? JSON.parse(JSON.stringify(c)) : { id: uid(), name: '', icon: '⭐', color: autoColor(), mins: 20, anchor: 'any', prio: 2, kind: 'custom', days: [0, 1, 2, 3, 4, 5, 6], on: true, split: false };
+  sheet(`<div class="stack" data-nofocus><h2>${isNew ? 'New routine' : 'Edit routine'}</h2>
+    <label class="field sugg-wrap"><span>Name</span><input type="text" id="cn" value="${esc(c.name)}" maxlength="40" placeholder="Start typing, e.g. Gym, Prayer, Walk" autocomplete="off"><ul class="sugg" id="csg" hidden></ul></label>
+    <div><span class="small muted">Icon</span>${iconStrip(c.icon, 'cic')}</div>
     <label class="field"><span>What it's for (optional)</span><input type="text" id="cd" value="${esc(c.desc || '')}" maxlength="80" placeholder="e.g. Slow breathing to help me sleep"></label>
     <div class="grid2"><label class="field"><span>${c.kind === 'diet' ? 'Minutes per meal' : 'Minutes'}</span><input type="number" id="cmn" min="5" max="480" step="5" value="${c.mins}"></label>
     ${c.kind === 'diet' ? '<span></span>' : `<label class="field"><span>When</span><select id="ca">${Object.entries(ANCHORS).map(([v, l]) => `<option value="${v}" ${c.anchor === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>`}</div>
     ${c.kind === 'diet' ? '' : `<label class="field"><span>Type (links the routine to a screen)</span><select id="ck">${Object.entries(KINDS).filter(([v]) => v !== 'diet').map(([v, l]) => `<option value="${v}" ${c.kind === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>`}
     <div><span class="small muted">Priority when time is short</span><div class="seg" role="group" style="margin-top:6px">${[[3, '1 Must do'], [2, '2 Should do'], [1, '3 Nice to do']].map(([v, l]) => `<button data-pr="${v}" aria-pressed="${c.prio === v}">${l}</button>`).join('')}</div></div>
     <div><span class="small muted">Days</span><div class="days7" style="margin-top:6px">${[1, 2, 3, 4, 5, 6, 0].map(d => `<button data-dd="${d}" aria-pressed="${c.days.includes(d)}">${DOW[d].slice(0, 2)}</button>`).join('')}</div></div>
-    <div><span class="small muted">Colour</span><div class="swatches" style="margin-top:6px">${COLORS.map(col => `<button style="background:${col}" data-cc="${col}" aria-pressed="${c.color === col}" aria-label="Colour"></button>`).join('')}</div></div>
     ${c.kind === 'diet' ? '' : `<div class="row between"><span>Split long sessions into parts</span><label class="toggle"><input type="checkbox" id="csp" ${c.split ? 'checked' : ''}><span></span></label></div>`}
     <div class="row between"><span>Routine is on</span><label class="toggle"><input type="checkbox" id="con" ${c.on ? 'checked' : ''}><span></span></label></div>
     <button class="btn accent block" id="ok">${isNew ? 'Add routine' : 'Save routine'}</button>
     ${isNew || c.kind === 'diet' ? '' : '<button class="btn danger block" id="del">Delete routine</button>'}</div>`, el => {
     $$('[data-pr]', el).forEach(b => b.onclick = () => { c.prio = +b.dataset.pr; $$('[data-pr]', el).forEach(x => x.setAttribute('aria-pressed', x === b)); });
     $$('[data-dd]', el).forEach(b => b.onclick = () => { const d = +b.dataset.dd; c.days = c.days.includes(d) ? c.days.filter(x => x !== d) : [...c.days, d]; b.setAttribute('aria-pressed', c.days.includes(d)); });
-    $$('[data-cc]', el).forEach(b => b.onclick = () => { c.color = b.dataset.cc; $$('[data-cc]', el).forEach(x => x.setAttribute('aria-pressed', x === b)); });
+    bindIcons(el, 'cic', ic => { c.icon = ic; });
+    bindSuggest($('#cn', el), $('#csg', el), ([, ic, mins, pr]) => {
+      c.icon = ic; c.prio = pr; $('#cmn', el).value = mins; $$('[data-pr]', el).forEach(x => x.setAttribute('aria-pressed', +x.dataset.pr === pr));
+      const strip = $('#cic', el); if (!$(`[data-icon="${ic}"]`, strip)) { strip.insertAdjacentHTML('afterbegin', `<button type="button" role="radio" data-icon="${ic}">${ic}</button>`); bindIcons(el, 'cic', i => { c.icon = i; }); }
+      $$('[data-icon]', strip).forEach(b => b.setAttribute('aria-checked', b.dataset.icon === ic)); $(`[data-icon="${ic}"]`, strip).scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' });
+    });
     $('#ok', el).onclick = () => {
-      c.name = $('#cn', el).value.trim() || 'My routine'; c.desc = $('#cd', el).value.trim(); c.icon = $('#ci', el).value.trim() || '⭐'; c.mins = Math.max(5, +$('#cmn', el).value || 20);
+      c.name = $('#cn', el).value.trim() || 'My routine'; c.desc = $('#cd', el).value.trim();  c.mins = Math.max(5, +$('#cmn', el).value || 20);
       if ($('#ca', el)) c.anchor = $('#ca', el).value; if ($('#ck', el)) c.kind = $('#ck', el).value; if ($('#csp', el)) c.split = $('#csp', el).checked; c.on = $('#con', el).checked;
       const i = D.cats.findIndex(x => x.id === c.id); if (i >= 0) D.cats[i] = c; else D.cats.push(c);
       save(); closeSheet(); toast(isNew ? 'Routine added' : 'Routine saved'); render();
@@ -2176,3 +2291,7 @@ function boot() {
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 }
 boot();
+
+/* keep the app from zooming on phones: no pinch, no double-tap zoom */
+['gesturestart', 'gesturechange', 'gestureend'].forEach(t => document.addEventListener(t, e => e.preventDefault(), { passive: false }));
+document.addEventListener('touchmove', e => { if (e.touches && e.touches.length > 1) e.preventDefault(); }, { passive: false });
