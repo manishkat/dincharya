@@ -566,6 +566,33 @@ input,select,textarea{font-size:16px}
 .roster-top .addjob{flex:none;margin-left:auto}
 @media (prefers-reduced-motion:reduce){.tblock.flash{animation:none;box-shadow:0 0 0 3px var(--accent)}}
 
+/* s7: clean home + Day page, matching shift and task cards, sleep */
+.tiles.slim{grid-template-columns:repeat(6,1fr);gap:6px}
+.tiles.slim .tile{padding:7px 0 5px;font-size:.62rem;gap:2px;border-radius:14px}
+.tiles.slim .tile-ico{font-size:1.15rem}
+.nownext{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:12px 14px}
+.nownext .nn{display:flex;flex-direction:column;gap:2px;min-width:0}
+.nownext .nn+.nn{border-left:1px solid color-mix(in srgb,var(--hair) 70%,transparent);padding-left:12px}
+.nownext .nn:only-child{grid-column:1/-1}
+.nn-l{font-size:.72rem;font-weight:700;color:var(--accent);letter-spacing:.02em}
+.nownext b{font-size:1rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.line-card{display:flex;flex-direction:column;gap:8px}
+.line-card h3{margin:0}
+.line-row{display:flex;align-items:center;gap:10px;padding:10px 10px 10px 0;border-radius:14px;background:color-mix(in srgb,var(--c) 9%,var(--surface));min-height:52px}
+.lr-bar{width:5px;align-self:stretch;border-radius:0 4px 4px 0;background:var(--c);flex:none}
+.lr-txt{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.lr-txt b{font-size:.95rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.line-row .check{flex:none}
+.work-card .work-row{display:none}
+.dayview{max-width:760px}
+.dayview .daynav{margin:0}
+.dayview .daysearch{margin:0}
+.wake-row,.sleep-row{cursor:pointer}
+.wake-row .body,.sleep-row .body{min-height:0;padding:8px 12px}
+.sl-info{padding:10px 12px;border-radius:12px;background:var(--well,var(--track))}
+.sl-warn{margin-top:6px;color:#C8414B;font-size:.88rem}
+@media (max-width:360px){nav.tabs button span{font-size:.62rem}}
+
 </style>
 </head>
 <body>
