@@ -108,14 +108,18 @@ const ROUTINE_DESC = {
   comm: 'Call or message family and friends', reading: 'Read a few pages of your book', journal: 'Write how the day went and three good things',
   'med-pm': 'Slow breathing for 5 minutes to help you fall asleep',
 };
-const ROUTINE_LIB = [
-  ['Mind', [['Meditation', '🧘', '#7C6BD6', 10, 'wake', 'meditation', 'Sit quietly and follow your breath'], ['Bedtime breathing', '🌙', '#7C6BD6', 5, 'bed', 'meditation', 'Slow breathing to help you fall asleep'], ['Prayer or puja', '🙏', '#F2A541', 15, 'wake', 'custom', 'Time for prayer, puja or quiet reflection'], ['Yoga', '🧎', '#2A9D8F', 20, 'morning', 'custom', 'Gentle stretching and breathing'], ['Gratitude', '💛', '#D4699A', 5, 'bed', 'journal', 'Write three things you are thankful for']]],
-  ['Body', [['Gym workout', '🏋️', '#C8414B', 60, 'afternoon', 'gym', 'Strength training at the gym'], ['Walk', '🚶', '#4E8A62', 30, 'evening', 'custom', 'A walk outside to move and reset'], ['Run', '🏃', '#E07A3F', 30, 'morning', 'custom', 'A run or jog'], ['Stretching', '🤸', '#2A9D8F', 10, 'bed', 'custom', 'Loosen up after work'], ['Sport or football', '⚽', '#4E8A62', 90, 'evening', 'custom', 'Training or a match'], ['Skincare', '🧴', '#D4699A', 10, 'bed', 'custom', 'Wash and look after your skin']]],
-  ['Learn', [['Study', '📘', '#3F74B0', 90, 'any', 'study', 'Focused study blocks'], ['Reading', '📖', '#B98A5A', 20, 'bed', 'reading', 'Read a few pages of your book'], ['Language practice', '🗣️', '#3F74B0', 15, 'any', 'study', 'Practise a language, for example on Duolingo'], ['Online course', '💻', '#3F74B0', 45, 'any', 'study', 'Work through a course or certificate'], ['Coding practice', '⌨️', '#5B6177', 45, 'any', 'study', 'Build or practise code']]],
-  ['Home', [['Cook', '🍳', '#E07A3F', 45, 'evening', 'custom', 'Cook a meal or prep food for the week'], ['Tidy up', '🧹', '#5B6177', 15, 'evening', 'custom', 'A quick clean of your space'], ['Laundry', '🧺', '#5B6177', 30, 'any', 'custom', 'Wash, dry and fold'], ['Grocery shopping', '🛒', '#4E8A62', 45, 'any', 'custom', 'Shop for the week']]],
-  ['People', [['Calls & messages', '💬', '#2A9D8F', 20, 'postShift', 'comm', 'Call or message family and friends'], ['Family call', '📞', '#2A9D8F', 30, 'evening', 'comm', 'A longer call with family'], ['Partner time', '❤️', '#C8414B', 60, 'evening', 'custom', 'Time together, phones away']]],
-  ['You', [['Journal', '✍️', '#D4699A', 10, 'bed', 'journal', 'Write how the day went'], ['Plan tomorrow', '🗒️', '#F2A541', 10, 'bed', 'custom', "Check tomorrow's shifts and plan ahead"], ['Screen-free time', '📵', '#5B6177', 30, 'bed', 'custom', 'Phone away before bed'], ['Hobby time', '🎨', '#B98A5A', 45, 'any', 'custom', 'Painting, music or anything you enjoy'], ['Budget check', '💰', '#4E8A62', 10, 'any', 'custom', 'Check spending and bills']]],
+const ROUTINE_LIB = [ // name, icon, colour, minutes, when, kind, what it's for, priority (3 must do, 2 should do, 1 nice to do)
+  ['Mind', [['Meditation', '🧘', '#7C6BD6', 10, 'wake', 'meditation', 'Sit quietly and follow your breath', 3], ['Prayer or puja', '🙏', '#F2A541', 15, 'wake', 'custom', 'Time for prayer, puja or quiet reflection', 2], ['Gratitude', '💛', '#D4699A', 5, 'bed', 'journal', 'Write three things you are thankful for', 1], ['Breathing break', '🌬️', '#7C6BD6', 5, 'afternoon', 'meditation', 'Five slow minutes to reset in the middle of the day', 1], ['Bedtime breathing', '🌙', '#7C6BD6', 5, 'bed', 'meditation', 'Slow breathing to help you fall asleep', 2], ['Journal', '✍️', '#D4699A', 10, 'bed', 'journal', 'Write how the day went', 2]]],
+  ['Body', [['Gym workout', '🏋️', '#C8414B', 60, 'afternoon', 'gym', 'Strength training at the gym', 2], ['Home workout', '💪', '#C8414B', 30, 'morning', 'custom', 'Push-ups, squats and core at home', 2], ['Walk', '🚶', '#4E8A62', 30, 'evening', 'custom', 'A walk outside to move and reset', 2], ['Run', '🏃', '#E07A3F', 30, 'morning', 'custom', 'A run or jog', 1], ['Yoga', '🧎', '#2A9D8F', 20, 'morning', 'custom', 'Gentle stretching and breathing', 1], ['Stretching', '🤸', '#2A9D8F', 10, 'bed', 'custom', 'Loosen up after work', 1], ['Sport or football', '⚽', '#4E8A62', 90, 'evening', 'custom', 'Training or a match', 1], ['Swimming', '🏊', '#3F74B0', 45, 'any', 'custom', 'Laps at the pool or beach', 1], ['Cycling', '🚴', '#E07A3F', 45, 'any', 'custom', 'A ride outside or on a bike machine', 1]]],
+  ['Learn', [['Study', '📘', '#3F74B0', 90, 'any', 'study', 'Focused study blocks', 3], ['Assignment', '📝', '#3F74B0', 120, 'any', 'study', 'Work on an assignment that is due', 3], ['Revision', '🔁', '#3F74B0', 45, 'any', 'study', 'Go over notes and practise questions', 2], ['Watch a lecture', '🎓', '#3F74B0', 60, 'any', 'study', 'Catch up on a class or recording', 2], ['Reading', '📖', '#B98A5A', 20, 'bed', 'reading', 'Read a few pages of your book', 2], ['Online course', '💻', '#3F74B0', 45, 'any', 'study', 'Work through a course or certificate', 2], ['Language practice', '🗣️', '#3F74B0', 15, 'any', 'study', 'Practise a language, for example on Duolingo', 1], ['Coding practice', '⌨️', '#5B6177', 45, 'any', 'study', 'Build or practise code', 2]]],
+  ['Home', [['Cook', '🍳', '#E07A3F', 45, 'evening', 'custom', 'Cook a meal', 2], ['Meal prep', '🥡', '#E07A3F', 60, 'any', 'custom', 'Cook ahead for the next few days', 2], ['Dishes', '🍽️', '#5B6177', 15, 'evening', 'custom', 'Wash up and clear the kitchen', 2], ['Tidy up', '🧹', '#5B6177', 15, 'evening', 'custom', 'A quick clean of your space', 2], ['Laundry', '🧺', '#5B6177', 30, 'any', 'custom', 'Wash, dry and fold', 1], ['Ironing', '👔', '#5B6177', 20, 'any', 'custom', 'Iron clothes for the week', 1], ['Grocery shopping', '🛒', '#4E8A62', 45, 'any', 'custom', 'Shop for the week', 2], ['Gardening', '🌱', '#4E8A62', 30, 'morning', 'custom', 'Water and look after plants', 1]]],
+  ['Work and money', [['Job applications', '📨', '#3F74B0', 45, 'any', 'custom', 'Find and apply for jobs', 2], ['Side work', '🧰', '#5B6177', 60, 'any', 'custom', 'Freelance, delivery or a side project', 2], ['Emails and admin', '📧', '#5B6177', 20, 'any', 'custom', 'Reply to emails and sort paperwork', 2], ['Bills and banking', '🧾', '#4E8A62', 15, 'any', 'custom', 'Pay bills and check your accounts', 2], ['Budget check', '💰', '#4E8A62', 10, 'any', 'custom', 'Check spending and plan money', 1], ['Plan tomorrow', '🗒️', '#F2A541', 10, 'bed', 'custom', "Check tomorrow's shifts and plan ahead", 2]]],
+  ['People', [['Calls & messages', '💬', '#2A9D8F', 20, 'postShift', 'comm', 'Call or message family and friends', 2], ['Family call', '📞', '#2A9D8F', 30, 'evening', 'comm', 'A longer call with family', 2], ['Partner time', '❤️', '#C8414B', 60, 'evening', 'custom', 'Time together, phones away', 2], ['Friends', '🧑‍🤝‍🧑', '#2A9D8F', 60, 'evening', 'custom', 'Catch up with friends', 1], ["Kids' homework", '🧒', '#F2A541', 30, 'evening', 'custom', 'Help the kids with school work', 2], ['Pet care', '🐾', '#B98A5A', 20, 'morning', 'custom', 'Feed, walk and play with your pet', 2]]],
+  ['You', [['Hobby time', '🎨', '#B98A5A', 45, 'any', 'custom', 'Anything you enjoy', 1], ['Music practice', '🎸', '#D4699A', 30, 'any', 'custom', 'Practise an instrument or singing', 1], ['Painting', '🖌️', '#D4699A', 45, 'any', 'custom', 'Paint or draw', 1], ['Skincare', '🧴', '#D4699A', 10, 'bed', 'custom', 'Wash and look after your skin', 1], ['Nap', '😴', '#5B6177', 20, 'afternoon', 'custom', 'A short rest to recharge', 1], ['Screen-free time', '📵', '#5B6177', 30, 'bed', 'custom', 'Phone away before bed', 1], ['Rest', '🛋️', '#5B6177', 30, 'any', 'custom', 'Time to do nothing and recover', 1]]],
 ];
+const LEVEL = { 3: { n: 1, name: 'Must do', color: '#D64545' }, 2: { n: 2, name: 'Should do', color: '#E8A33D' }, 1: { n: 3, name: 'Nice to do', color: '#3F86D6' } }; // stored priority → what people see
+const levelOf = p => LEVEL[p] || LEVEL[2];
+const TASK_LENS = [5, 10, 15, 20, 30, 45, 60, 90, 120, 180];
 function migrate(d) { // upgrade data saved by older versions
   const base = defaults();
   d = Object.assign(base, d); d.settings = Object.assign(defaults().settings, d.settings);
@@ -345,7 +349,7 @@ function shiftsFor(k) {
   const o = D.overrides[k]; let raw;
   if (o) raw = o.off ? [] : (o.shifts || []);
   else raw = (D.settings.pattern[fromKey(k).getDay()] || []).map(pid => D.settings.presets.find(x => x.id === pid)).filter(Boolean).map(p => ({ job: p.job, name: p.name, start: p.start, end: p.end }));
-  const out = raw.map(r => { const j = jobOf(r.job); let s = toMin(r.start), e = toMin(r.end); if (e <= s) e += 1440; return { job: j.id, jobName: j.name, color: j.color, name: r.name, start: s, end: e }; });
+  const out = raw.map(r => { const j = jobOf(r.job); let s = toMin(r.start), e = toMin(r.end); if (e <= s) e += 1440; return { job: j.id, jobName: j.name, color: j.color, travel: j.travel, name: r.name, start: s, end: e }; });
   return out.sort((a, b) => a.start - b.start);
 }
 
@@ -357,15 +361,16 @@ function baseWindow(k) { // the day on its own, ignoring neighbouring days
   const s = D.settings, sleep = s.sleepHours * 60, awake = 1440 - sleep, commute = +s.commute || 0, ready = +s.ready || 0;
   const shifts = shiftsFor(k); let kind = 'off', W = toMin(s.wake), B;
   const sh = shifts.length ? { start: shifts[0].start, end: Math.max(...shifts.map(x => x.end)) } : null;
-  if (sh && sh.end - 1440 > 4 * 60) { kind = 'night'; B = sh.end + commute + Math.min(bedMins(k), 40); W = B - awake; return { W, B, sh, shifts, kind }; }
+  const tvl = x => x && x.travel != null && x.travel !== '' ? +x.travel : commute, go = tvl(shifts[0]), back = tvl([...shifts].sort((a, b) => b.end - a.end)[0]);
+  if (sh && sh.end - 1440 > 4 * 60) { kind = 'night'; B = sh.end + back + Math.min(bedMins(k), 40); W = B - awake; return { W, B, sh, shifts, kind }; }
   if (sh) {
     kind = shifts.length > 1 ? 'multi' : sh.start < 9 * 60 ? 'early' : sh.end > 20 * 60 ? 'late' : 'day';
-    const leave = sh.start - commute - ready - 40;            // 40 min for morning routine + breakfast
+    const leave = sh.start - go - ready - 40;                  // 40 min for morning routine + breakfast
     if (leave < W) W = leave;
-    const need = sh.end + commute + bedMins(k);                // room to unwind after a late finish
-    if (need > W + awake) W = Math.min(need - awake, sh.start - commute - ready - 120); // sleep in a little
+    const need = sh.end + back + bedMins(k);                   // room to unwind after a late finish
+    if (need > W + awake) W = Math.min(need - awake, sh.start - go - ready - 120); // sleep in a little
   }
-  B = Math.max(W + awake, sh ? sh.end + commute + 30 : 0);
+  B = Math.max(W + awake, sh ? sh.end + back + 30 : 0);
   return { W, B, sh, shifts, kind };
 }
 function dayWindow(k) {
@@ -404,17 +409,21 @@ function buildDay(k) {
   const clockRange = (name) => { const [a, b] = CLOCKWIN[name]; for (const off of [0, 1440, -1440]) { const lo = Math.max(a + off, W), hi = Math.min(b + off, B); if (hi - lo >= 15) return [lo, hi]; } return null; };
 
   // work: get ready, travel, each shift, travel between jobs, travel home
+  const tv = x => x.travel != null && x.travel !== '' ? +x.travel : commute; // each job can have its own travel time
   shifts.forEach((x, i) => {
-    const prev = shifts[i - 1];
+    const prev = shifts[i - 1], t = tv(x);
     if (i === 0) {
-      if (ready) add({ key: 'ready', name: 'Get ready', icon: '👟', color: '#5B6177', start: x.start - commute - ready, end: x.start - commute, fixed: true, work: true });
-      if (commute) add({ key: 'go0', name: `Travel to ${x.jobName}`, icon: '🚗', color: '#5B6177', start: x.start - commute, end: x.start, fixed: true, work: true });
-    } else if (commute) {
-      const st = Math.max(prev.end, x.start - commute);
+      if (ready) add({ key: 'ready', name: 'Get ready', icon: '👟', color: '#5B6177', start: x.start - t - ready, end: x.start - t, fixed: true, work: true });
+      if (t) add({ key: 'go0', name: `Travel to ${x.jobName}`, icon: '🚗', color: '#5B6177', start: x.start - t, end: x.start, fixed: true, work: true });
+    } else if (t && x.start - prev.end >= tv(prev) + t + 60) { // long gap: go home, then out again
+      add({ key: 'home' + i, name: 'Travel home', icon: '🚗', color: '#5B6177', start: prev.end, end: prev.end + tv(prev), fixed: true, work: true });
+      add({ key: 'go' + i, name: `Travel to ${x.jobName}`, icon: '🚗', color: '#5B6177', start: x.start - t, end: x.start, fixed: true, work: true });
+    } else if (t) {
+      const st = Math.max(prev.end, x.start - t);
       if (x.start > st) add({ key: 'go' + i, name: `Travel to ${x.jobName}`, icon: '🚗', color: '#5B6177', start: st, end: x.start, fixed: true, work: true });
     }
     add({ key: 'shift' + i, name: `${x.jobName} · ${x.name}`, icon: '💼', color: x.color, start: x.start, end: x.end, fixed: true, work: true, shift: true });
-    if (i === shifts.length - 1 && commute) add({ key: 'back', name: 'Travel home', icon: '🚗', color: '#5B6177', start: x.end, end: x.end + commute, fixed: true, work: true });
+    if (i === shifts.length - 1 && t) add({ key: 'back', name: 'Travel home', icon: '🚗', color: '#5B6177', start: x.end, end: x.end + t, fixed: true, work: true });
   });
   // one-off tasks the person added for this day
   for (const x of (D.extras[k] || [])) { const st = toMin(x.start) + (toMin(x.start) < W - 60 ? 1440 : 0); add({ key: 'x:' + x.id, extra: x.id, kind: 'extra', name: x.name, icon: x.icon || '📌', color: x.color || '#E07A3F', start: st, end: st + x.mins }); }
@@ -456,6 +465,11 @@ function buildDay(k) {
       }
       let p = place(len, t, t - 120, t + 120);
       if (p == null) p = place(len, t);
+      if (i === 0 && sh && kind !== 'night' && t < sh.start && (p == null || p >= sh.start)) {
+        const q = place(15, t, W, sh.start);
+        if (q != null) { add(mk(diet, q, 15, 1, { name: 'Quick breakfast', meal: 1 })); return; }
+        blocks.push(mk(diet, sh.start + 90, 15, 1, { name: 'Breakfast (on break)', inside: true, meal: 1 })); return;
+      }
       if (p == null) { unplaced.push({ ...diet, name }); return; }
       const light = s.avoidNight && isNightClock(p);
       if (light) name = 'Light ' + name.toLowerCase();
@@ -484,6 +498,8 @@ function buildDay(k) {
       add(mk(c, p, len, parts.length > 1 ? i + 1 : 0, parts.length > 1 ? { name: `${c.name} · part ${i + 1}` } : {})); lastEnd = p + len;
     });
     if (!placedAll) unplaced.push(c);
+    const ps = blocks.filter(b => b.cat === c.id && / · part \d+$/.test(b.name)).sort((a, b) => a.start - b.start);
+    ps.forEach((b, i) => { b.name = `${c.name} · part ${i + 1}`; });
   }
   // free time
   for (const [a, b] of free) if (b - a >= 25) blocks.push({ key: 'free' + a, name: 'Free time', icon: '·', color: 'var(--hair)', start: a, end: b, free: true });
@@ -943,17 +959,20 @@ function blockSheet(k, b) {
   });
 }
 function libSheet(after) {
-  const have = () => new Set(D.cats.map(c => c.name.toLowerCase()));
-  sheet(`<div class="stack"><h2>Add a routine</h2><p class="muted small" style="margin:0">Pick as many as you like. You can change the time, length and days after adding.</p>
-    <button class="btn ghost block" id="own">Create your own routine</button>
-    ${ROUTINE_LIB.map(([g, items], gi) => `<div class="lib-group"><h3>${g}</h3>${items.map(([n, ic, col, mins, anc, kind, desc], i) => `<div class="lib-row" style="--c:${col}"><span class="lib-ico">${ic}</span><div class="lib-txt"><b>${esc(n)}</b><span class="small muted">${esc(desc)} · ${dur(mins)}</span></div><button class="chip lib-add" data-lib="${gi}.${i}" ${have().has(n.toLowerCase()) ? 'disabled aria-pressed="true"' : ''}>${have().has(n.toLowerCase()) ? 'Added' : 'Add'}</button></div>`).join('')}</div>`).join('')}
+  const has = n => D.cats.some(c => c.name.toLowerCase() === n.toLowerCase());
+  sheet(`<div class="stack" data-nofocus><h2>Add daily tasks</h2><p class="muted small" style="margin:0">Tap to add, tap again to remove. Each one comes with a suggested length and priority, which you can change later.</p>
+    <div class="lib-jump">${ROUTINE_LIB.map(([g], gi) => `<button class="chip" data-jump="${gi}">${g}</button>`).join('')}</div>
+    ${ROUTINE_LIB.map(([g, items], gi) => `<div class="lib-group" id="lg${gi}"><h3>${g}</h3>${items.map(([n, ic, col, mins, anc, kind, desc, pr], i) => `<button class="lib-row lib-pick" style="--c:${col}" data-lib="${gi}.${i}" aria-pressed="${has(n)}"><span class="lib-ico">${ic}</span><span class="lib-txt"><b>${esc(n)}</b><span class="small muted">${dur(mins)} · <span class="lvl-dot" style="background:${levelOf(pr).color}"></span>${levelOf(pr).name}</span></span><span class="lib-tick" aria-hidden="true">${ICON.check}</span></button>`).join('')}</div>`).join('')}
+    <button class="btn ghost block" id="own">Type your own task</button>
     <button class="btn accent block" id="libDone">Done</button></div>`, el => {
+    $$('[data-jump]', el).forEach(b => b.onclick = () => { $('#lg' + b.dataset.jump, el).scrollIntoView({ behavior: 'smooth', block: 'start' }); });
     $('#own', el).onclick = () => { closeSheet(); catSheet(null); };
     $('#libDone', el).onclick = () => { closeSheet(); after && after(); };
     $$('[data-lib]', el).forEach(b => b.onclick = () => {
-      const [gi, i] = b.dataset.lib.split('.').map(Number), [n, ic, col, mins, anc, kind, desc] = ROUTINE_LIB[gi][1][i];
-      D.cats.push({ id: uid(), name: n, icon: ic, color: col, mins, anchor: anc, prio: 2, kind, days: [0, 1, 2, 3, 4, 5, 6], on: true, split: kind === 'study' && mins > 60, desc });
-      save(); tick(); b.textContent = 'Added'; b.disabled = true; b.setAttribute('aria-pressed', 'true'); toast(`${n} added to your day`); after && after();
+      const [gi, i] = b.dataset.lib.split('.').map(Number), [n, ic, col, mins, anc, kind, desc, pr] = ROUTINE_LIB[gi][1][i];
+      if (has(n)) { D.cats = D.cats.filter(c => c.name.toLowerCase() !== n.toLowerCase()); b.setAttribute('aria-pressed', 'false'); toast(`${n} removed`); }
+      else { D.cats.push({ id: uid(), name: n, icon: ic, color: col, mins, anchor: anc, prio: pr || 2, kind, days: [0, 1, 2, 3, 4, 5, 6], on: true, split: mins > 60 && kind !== 'gym' && n !== 'Sport or football', desc }); b.setAttribute('aria-pressed', 'true'); buzz(8); toast(`${n} added to every day`); }
+      save(); tick(); after && after();
     });
   });
 }
@@ -966,7 +985,7 @@ function helpSheet() {
     <div class="help-row"><span class="help-ico">🔔</span><div><b>Alerts</b><p class="small muted">Sounds when a block starts, and a button to add your week to your phone's calendar.</p></div></div>
     <div class="help-row"><span class="help-ico">🏋️</span><div><b>Gym</b><p class="small muted">Focus → Gym. Pick a plan, tick each set and a rest timer starts. Last time's weights show as hints.</p></div></div>
     <div class="help-row"><span class="help-ico">🍲</span><div><b>Log right from Today</b><p class="small muted">Meal and reading blocks have a Log button, so you don't need to leave the home screen.</p></div></div>
-    <div class="help-row"><span class="help-ico">➕</span><div><b>Add routines</b><p class="small muted">You → Routine → Add a routine. Pick from gym, prayer, walking, language practice and more.</p></div></div>
+    <div class="help-row"><span class="help-ico">➕</span><div><b>Add routines</b><p class="small muted">You → Routine → Add daily tasks. Tap to pick from about 50 everyday tasks, then set each one's priority. Work, travel and meals go in first, and your tasks fill the free time, must-dos first.</p></div></div>
     <div class="help-row"><span class="help-ico">👤</span><div><b>Your letter, top right</b><p class="small muted">Opens your account: sign-in, face unlock, backup and lock.</p></div></div>
     <button class="btn accent block" id="hOk">Got it</button></div>`, el => { $('#hOk', el).onclick = closeSheet; });
 }
@@ -1111,13 +1130,13 @@ function patternSheet() {
 function jobsSheet() {
   const s = D.settings;
   const draw = el => {
-    el.innerHTML = `<div class="grab"></div><div class="stack"><h2>Jobs</h2>
-      ${s.jobs.map(j => `<div class="row"><input type="color" data-jc="${j.id}" value="${j.color}" aria-label="${esc(j.name)} colour" class="color-in"><input type="text" data-jn="${j.id}" value="${esc(j.name)}" maxlength="24" aria-label="Job name">${s.jobs.length > 1 ? `<button class="chip" data-jdel="${j.id}" aria-label="Remove ${esc(j.name)}">✕</button>` : ''}</div>`).join('')}
+    el.innerHTML = `<div class="grab"></div><div class="stack"><h2>Jobs</h2><p class="small muted" style="margin:0">Travel is minutes each way. Leave it empty to use your usual travel time.</p>
+      ${s.jobs.map(j => `<div class="row"><input type="color" data-jc="${j.id}" value="${j.color}" aria-label="${esc(j.name)} colour" class="color-in"><input type="text" data-jn="${j.id}" value="${esc(j.name)}" maxlength="24" aria-label="Job name"><label class="jt"><input type="number" data-jt="${j.id}" min="0" max="180" value="${j.travel ?? ''}" placeholder="${s.commute}" aria-label="Travel to ${esc(j.name)} in minutes, each way"><span>min travel</span></label>${s.jobs.length > 1 ? `<button class="chip" data-jdel="${j.id}" aria-label="Remove ${esc(j.name)}">✕</button>` : ''}</div>`).join('')}
       <button class="chip" id="addJob">+ Add a job</button>
       <h2 style="margin-top:8px">Shift types</h2>${presetEditor()}
       <button class="btn accent block" id="ok">Save jobs and shifts</button></div>`;
     bindTimeBtns(el);
-    const collect = () => { s.jobs.forEach(j => { j.name = $(`[data-jn="${j.id}"]`, el).value.trim() || 'Work'; j.color = $(`[data-jc="${j.id}"]`, el).value; }); collectPresets(el); };
+    const collect = () => { s.jobs.forEach(j => { j.name = $(`[data-jn="${j.id}"]`, el).value.trim() || 'Work'; j.color = $(`[data-jc="${j.id}"]`, el).value; const tv = $(`[data-jt="${j.id}"]`, el).value; j.travel = tv === '' ? null : Math.max(0, +tv); }); collectPresets(el); };
     $('#addJob', el).onclick = () => { collect(); const used = s.jobs.map(j => j.color); const id = uid(); s.jobs.push({ id, name: 'New job', color: COLORS.find(c => !used.includes(c) && c !== '#5B6177') || COLORS[0] }); s.presets.push({ id: uid(), name: 'Shift', job: id, start: '09:00', end: '17:00' }); draw(el); };
     $$('[data-jdel]', el).forEach(b => b.onclick = () => { collect(); if (confirm('Remove this job and its shift types?')) { removeJob(b.dataset.jdel); draw(el); } });
     bindPresetEditor(el, () => draw(el));
@@ -1744,9 +1763,10 @@ function progressView() {
 function routineView() {
   const s = D.settings;
   $('#ybody').innerHTML = `
-    <div class="card stack"><h3>Your routines</h3><p class="muted small" style="margin:0">Tap a routine to change its length, time of day, colour, priority and days.</p>
-      ${D.cats.map(c => `<button class="list-row plain" data-cat="${c.id}" style="opacity:${c.on ? 1 : .5}"><span class="dot" style="background:${c.color};width:14px;height:14px"></span><span class="emo">${c.icon}</span><span style="flex:1"><b>${esc(c.name)}</b>${c.desc ? `<br><span class="small">${esc(c.desc)}</span>` : ''}<br><span class="small muted">${c.kind === 'diet' ? `${c.mins} min per meal` : dur(c.mins)} · ${c.anchor === 'meal' ? 'Spread through the day' : ANCHORS[c.anchor]}${c.on ? '' : ' · off'}</span></span><span class="muted">›</span></button>`).join('')}
-      <button class="btn ghost block" id="addCat">Add a routine</button></div>
+    <div class="card stack"><h3>Your daily tasks</h3><p class="muted small" style="margin:0">Every day, work, travel and meals go in first. These tasks then fill your free time, must-dos first. Tap the number to change priority, the time to change length, or the name for more.</p>
+      <div class="prio-key small">${[3, 2, 1].map(p => `<span><i style="background:${levelOf(p).color}">${levelOf(p).n}</i>${levelOf(p).name}</span>`).join('')}</div>
+      ${[...D.cats].sort((a, b) => b.prio - a.prio).map(c => `<div class="rt-row" style="opacity:${c.on ? 1 : .5}"><button class="pnum" data-rp="${c.id}" style="--c:${levelOf(c.prio).color}" aria-label="${esc(c.name)}: ${levelOf(c.prio).name}. Tap to change">${levelOf(c.prio).n}</button><button class="rt-main" data-cat="${c.id}"><span class="emo">${c.icon}</span><span style="flex:1;min-width:0"><b>${esc(c.name)}</b><span class="small muted" style="display:block">${c.anchor === 'meal' ? 'Spread through the day' : ANCHORS[c.anchor]}${c.days.length < 7 ? ` · ${c.days.length} days a week` : ''}${c.on ? '' : ' · off'}</span></span></button><button class="mini wide plen" data-rl="${c.id}" aria-label="Length ${dur(c.mins)}. Tap to change">${c.kind === 'diet' ? c.mins + ' min each' : dur(c.mins)}</button></div>`).join('')}
+      <button class="btn accent block" id="addCat">Add daily tasks</button></div>
     <div class="card stack"><h3>Sleep and work</h3><div class="grid2">
       <label class="field"><span>Sleep hours</span><input type="number" id="sh" min="5" max="10" step="0.5" value="${s.sleepHours}"></label>
       <label class="field"><span>Wake-up on days off</span>${timeBtn('wk', s.wake, 'aria-label="Wake-up time"')}</label>
@@ -1766,6 +1786,8 @@ function routineView() {
   $$('[data-ac]').forEach(b => b.onclick = () => { s.accent = b.dataset.ac; save(); applyTheme(); routineView(); });
   $$('[data-cat]').forEach(b => b.onclick = () => catSheet(D.cats.find(c => c.id === b.dataset.cat)));
   $('#addCat').onclick = () => libSheet(routineView);
+  $$('[data-rp]').forEach(b => b.onclick = () => { const c = D.cats.find(c => c.id === b.dataset.rp); c.prio = c.prio === 3 ? 2 : c.prio === 2 ? 1 : 3; save(); tick(); routineView(); });
+  $$('[data-rl]').forEach(b => b.onclick = () => { const c = D.cats.find(c => c.id === b.dataset.rl), i = TASK_LENS.findIndex(v => v >= c.mins); c.mins = TASK_LENS[(i + (TASK_LENS[i] === c.mins ? 1 : 0)) % TASK_LENS.length]; if (c.mins > 60 && c.kind !== 'gym') c.split = true; save(); tick(); routineView(); });
 }
 function catSheet(c) {
   const isNew = !c; c = c ? JSON.parse(JSON.stringify(c)) : { id: uid(), name: '', icon: '⭐', color: COLORS[6], mins: 20, anchor: 'any', prio: 2, kind: 'custom', days: [0, 1, 2, 3, 4, 5, 6], on: true, split: false };
@@ -1775,7 +1797,7 @@ function catSheet(c) {
     <div class="grid2"><label class="field"><span>${c.kind === 'diet' ? 'Minutes per meal' : 'Minutes'}</span><input type="number" id="cmn" min="5" max="480" step="5" value="${c.mins}"></label>
     ${c.kind === 'diet' ? '<span></span>' : `<label class="field"><span>When</span><select id="ca">${Object.entries(ANCHORS).map(([v, l]) => `<option value="${v}" ${c.anchor === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>`}</div>
     ${c.kind === 'diet' ? '' : `<label class="field"><span>Type (links the routine to a screen)</span><select id="ck">${Object.entries(KINDS).filter(([v]) => v !== 'diet').map(([v, l]) => `<option value="${v}" ${c.kind === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>`}
-    <div><span class="small muted">Priority when time is short</span><div class="seg" role="group" style="margin-top:6px">${[[1, 'Low'], [2, 'Medium'], [3, 'High']].map(([v, l]) => `<button data-pr="${v}" aria-pressed="${c.prio === v}">${l}</button>`).join('')}</div></div>
+    <div><span class="small muted">Priority when time is short</span><div class="seg" role="group" style="margin-top:6px">${[[3, '1 Must do'], [2, '2 Should do'], [1, '3 Nice to do']].map(([v, l]) => `<button data-pr="${v}" aria-pressed="${c.prio === v}">${l}</button>`).join('')}</div></div>
     <div><span class="small muted">Days</span><div class="days7" style="margin-top:6px">${[1, 2, 3, 4, 5, 6, 0].map(d => `<button data-dd="${d}" aria-pressed="${c.days.includes(d)}">${DOW[d].slice(0, 2)}</button>`).join('')}</div></div>
     <div><span class="small muted">Colour</span><div class="swatches" style="margin-top:6px">${COLORS.map(col => `<button style="background:${col}" data-cc="${col}" aria-pressed="${c.color === col}" aria-label="Colour"></button>`).join('')}</div></div>
     ${c.kind === 'diet' ? '' : `<div class="row between"><span>Split long sessions into parts</span><label class="toggle"><input type="checkbox" id="csp" ${c.split ? 'checked' : ''}><span></span></label></div>`}
