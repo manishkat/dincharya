@@ -488,6 +488,58 @@ input[type=range]{accent-color:var(--accent)}
 .drag-tip .dt-time{font-family:var(--display);font-weight:800;font-size:1.2rem;font-variant-numeric:tabular-nums;white-space:nowrap}
 .drag-tip .dt-delta{font-size:.74rem;opacity:.8}
 .dial-tip{text-align:center;margin:0}
+/* ---------- polish: calmer look, smooth motion, quieter UI ---------- */
+body{background:radial-gradient(1100px 520px at 50% -180px,color-mix(in srgb,var(--accent) 12%,var(--bg)),var(--bg) 70%) fixed,var(--bg)}
+.card{border-radius:22px;transition:box-shadow .25s,transform .25s}
+.btn,.chip,.tile,.mini,.pill-btn,.check,.pnum{transition:transform .16s cubic-bezier(.2,.8,.2,1),box-shadow .16s,background-color .2s,color .2s}
+.btn:active,.chip:active,.tile:active,.mini:active{transform:scale(.96)}
+.tile{border-radius:18px}
+@media (hover:hover){.tile:hover{transform:translateY(-2px)}.card.plan-card:hover{box-shadow:var(--lift),0 18px 34px -22px rgba(27,30,58,.45)}}
+#main.enter .today>section>*,#main.enter>.stack>*,#main.enter>.card,#main.enter .roster>*{animation:rise .5s cubic-bezier(.2,.8,.2,1) both}
+#main.enter .today>section>*:nth-child(2){animation-delay:.04s}#main.enter .today>section>*:nth-child(3){animation-delay:.08s}#main.enter .today>section>*:nth-child(4){animation-delay:.12s}#main.enter .today>section>*:nth-child(n+5){animation-delay:.16s}
+@keyframes rise{from{opacity:0;transform:translateY(14px)}}
+.dial3d{transition:transform .35s cubic-bezier(.2,.8,.2,1)}
+.scrub-hand{filter:drop-shadow(0 2px 3px rgba(0,0,0,.3))}
+.sheet{will-change:transform}
+.sheet .grab{width:46px;height:5px;margin:2px auto 14px;background:color-mix(in srgb,var(--muted) 45%,transparent)}
+/* time wheel: lighter on the phone */
+.iwi{will-change:auto}
+/* today's priorities */
+.pc-head{display:flex;align-items:center;gap:10px;min-width:0}
+.pc-ring{width:38px;height:38px;flex:none}
+.pc-ring circle:last-child{transition:stroke-dasharray .6s cubic-bezier(.2,.8,.2,1)}
+.pgroup{display:flex;flex-direction:column;gap:6px}
+.pghead{display:flex;align-items:center;gap:8px;font-weight:800;font-size:.8rem;color:var(--c)}
+.pghead .pnum.sm{width:20px;height:20px;font-size:.7rem}
+.pgcount{margin-left:auto;font-size:.72rem;color:var(--muted);font-weight:700;background:var(--track);border-radius:99px;padding:1px 8px}
+.prow{gap:12px;padding:9px 10px 9px 12px;box-shadow:var(--well);border-left:0}
+.prow .ptime{flex:none;width:54px;font-family:var(--display);font-weight:800;font-size:.95rem;line-height:1;font-variant-numeric:tabular-nums;color:var(--text)}
+.prow .ptime small{display:block;font-family:var(--body);font-weight:700;font-size:.66rem;color:var(--muted);margin-top:2px}
+.prow{position:relative;overflow:hidden}
+.prow::before{content:"";position:absolute;left:0;top:8px;bottom:8px;width:4px;border-radius:0 4px 4px 0;background:var(--c)}
+.plist.faded .prow{opacity:.62}
+.pc-more{border:0;background:none;color:var(--muted);font-weight:700;font-size:.82rem;padding:6px 2px;text-align:left}
+.pc-more::before{content:"▸ ";display:inline-block;transition:transform .2s}
+.pc-more[aria-expanded=true]::before{transform:rotate(90deg)}
+.pc-empty{text-align:center;padding:12px;color:var(--muted);font-weight:700}
+/* today's list: earlier blocks tucked away, finished ones slim */
+.timeline:not(.show-past) .tblock.is-past{display:none}
+.past-toggle{list-style:none;margin:0 0 6px 72px}
+.past-toggle button{border:0;background:var(--track);color:var(--muted);font-weight:700;font-size:.8rem;border-radius:99px;padding:6px 14px}
+.tblock.is-past{opacity:.55}
+.tblock.is-done .body{min-height:0;padding:6px 12px}
+.tblock.is-done .body .m,.tblock.is-done .edit-row{display:none}
+.tblock.is-done .body .n{font-size:.86rem;text-decoration:line-through;opacity:.7}
+.tblock.is-done .t{padding-top:6px}
+.tblock.is-done .check{transform:scale(.85)}
+.tblock{animation:none}
+/* focus: background sound at the top */
+.amb-bar{padding:10px 12px;display:flex;flex-direction:column;gap:8px}
+.amb-chips{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding:2px}
+.amb-chips::-webkit-scrollbar{display:none}
+.amb-chips .chip{flex:none}
+.amb-vol{gap:8px}
+.amb-vol input{width:110px}
 </style>
 </head>
 <body>

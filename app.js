@@ -251,19 +251,18 @@ const hapticTick = (() => { // Android: vibrate. iPhone (iOS 18+): toggling a hi
   let lbl;
   return () => {
     if (navigator.vibrate) { navigator.vibrate(5); return; }
-    try { if (!lbl) { lbl = document.createElement('label'); lbl.setAttribute('aria-hidden', 'true'); lbl.style.cssText = 'position:fixed;left:-200px;top:0;opacity:0;pointer-events:none'; lbl.innerHTML = '<input type="checkbox" switch tabindex="-1">'; document.body.appendChild(lbl); } lbl.click(); } catch {}
+    try { if (!lbl) { lbl = document.createElement('label'); lbl.setAttribute('aria-hidden', 'true'); lbl.style.cssText = 'position:fixed;left:-200px;top:0;opacity:0;pointer-events:none'; lbl.innerHTML = '<input type="checkbox" switch tabindex="-1">'; lbl.addEventListener('click', e => e.stopPropagation()); document.body.appendChild(lbl); } lbl.click(); } catch {}
   };
 })();
-function wheelClick() { // short, crisp detent click, like the iPhone picker
+function wheelClick() { // a soft, short "tock" — quiet and rounded, never harsh
+  const now = performance.now(); if (now - (wheelClick.last || 0) < 45) return; wheelClick.last = now;
   try {
     const c = ac(); if (c.state === 'suspended') c.resume();
-    if (!clickBuf) {
-      const n = Math.floor(c.sampleRate * .007); clickBuf = c.createBuffer(1, n, c.sampleRate); const d = clickBuf.getChannelData(0);
-      for (let i = 0; i < n; i++) { const e = Math.exp(-i / (n * .16)); d[i] = ((Math.random() * 2 - 1) * .8 + Math.sin(2 * Math.PI * 3100 * i / c.sampleRate) * .7) * e; }
-    }
-    const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
-    s.buffer = clickBuf; f.type = 'highpass'; f.frequency.value = 1500; g.gain.value = .6;
-    s.connect(f).connect(g).connect(c.destination); s.start();
+    const t = c.currentTime, o = c.createOscillator(), f = c.createBiquadFilter(), g = c.createGain();
+    o.type = 'sine'; o.frequency.setValueAtTime(1250, t); o.frequency.exponentialRampToValueAtTime(620, t + .02);
+    f.type = 'lowpass'; f.frequency.value = 2200;
+    g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(.075, t + .003); g.gain.exponentialRampToValueAtTime(.0001, t + .035);
+    o.connect(f).connect(g).connect(c.destination); o.start(t); o.stop(t + .045);
   } catch {}
   hapticTick();
 }
@@ -272,8 +271,8 @@ function pickTime(hm, title = 'Pick a time') {
   return new Promise(resolve => {
     const ROW = 36, STEP = 19, RAD = ROW / (STEP * Math.PI / 180), h0 = Math.floor(toMin(hm) / 60), m0 = toMin(hm) % 60;
     const cols = [
-      { key: 'h', label: 'Hour', vals: [12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11], txt: v => v, rep: 21, start: h0 % 12 },
-      { key: 'm', label: 'Minute', vals: Array.from({ length: 60 }, (_, i) => i), txt: v => pad(v), rep: 11, start: m0 },
+      { key: 'h', label: 'Hour', vals: [12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11], txt: v => v, rep: 9, start: h0 % 12 },
+      { key: 'm', label: 'Minute', vals: Array.from({ length: 60 }, (_, i) => i), txt: v => pad(v), rep: 5, start: m0 },
       { key: 'ap', label: 'am or pm', vals: ['am', 'pm'], txt: v => v, rep: 1, start: h0 >= 12 ? 1 : 0 },
     ];
     const sel = {};
@@ -598,9 +597,33 @@ function sheet(html, onMount, onClose, stack) {
   s._onClose = onClose;
   s.addEventListener('click', e => { if (e.target === s) closeOne(s); });
   document.body.appendChild(s); onMount && onMount(s.firstElementChild);
+  sheetSwipe(s);
   bindTimeBtns(s);
   if (!stack && !s.querySelector('[data-nofocus]')) { const f = s.querySelector('input:not([type=checkbox]):not([type=color]),textarea'); f && f.focus({ preventScroll: true }); }
   return s;
+}
+function sheetSwipe(s) { // drag a sheet down to close it, like on iPhone (nothing is saved)
+  const sh = s.firstElementChild; let y0 = null, dy = 0, t0 = 0, active = false;
+  sh.addEventListener('touchstart', e => {
+    if (e.touches.length !== 1 || e.target.closest('input,textarea,select,.iwheels,[data-nodrag]')) { y0 = null; return; }
+    if (sh.scrollTop > 0 && !e.target.closest('.grab')) { y0 = null; return; }
+    y0 = e.touches[0].clientY; dy = 0; t0 = Date.now(); active = false;
+  }, { passive: true });
+  sh.addEventListener('touchmove', e => {
+    if (y0 == null) return;
+    dy = e.touches[0].clientY - y0;
+    if (!active) { if (dy < 6) { if (dy < -6) y0 = null; return; } if (sh.scrollTop > 0) { y0 = null; return; } active = true; sh.style.transition = 'none'; }
+    if (e.cancelable) e.preventDefault();
+    const d = Math.max(0, dy);
+    sh.style.transform = `translateY(${d}px)`; s.style.backgroundColor = `rgba(15,17,36,${Math.max(.05, .55 - d / 700).toFixed(3)})`;
+  }, { passive: false });
+  const end = () => {
+    if (y0 == null || !active) { y0 = null; return; }
+    const v = dy / Math.max(1, Date.now() - t0); y0 = null; active = false;
+    if (dy > 120 || (v > .55 && dy > 40)) { sh.style.transition = 'transform .22s cubic-bezier(.4,0,1,1)'; sh.style.transform = 'translateY(110%)'; s.style.transition = 'background-color .22s'; s.style.backgroundColor = 'rgba(15,17,36,0)'; setTimeout(() => s.isConnected && closeOne(s), 210); }
+    else { sh.style.transition = 'transform .35s cubic-bezier(.2,.9,.25,1.05)'; sh.style.transform = ''; s.style.backgroundColor = ''; }
+  };
+  sh.addEventListener('touchend', end); sh.addEventListener('touchcancel', end);
 }
 const closeOne = s => { const c = s._onClose; s._onClose = null; s.remove(); c && c(); };
 const closeSheet = () => $$('.scrim').forEach(closeOne);
@@ -614,7 +637,7 @@ function render() {
   const tabs = [['today', 'Today'], ['week', 'Shifts'], ['focus', 'Focus'], ['journal', 'Journal'], ['you', 'You']];
   app().innerHTML = `<main class="shell" id="main"></main>
   <nav class="tabs" aria-label="Main">${tabs.map(([id, l]) => `<button data-tab="${id}" ${tab === id ? 'aria-current="page"' : ''}>${ICON[id]}<span>${l}</span></button>`).join('')}</nav>`;
-  $$('nav.tabs button').forEach(b => b.onclick = () => { if (tab !== b.dataset.tab) buzz(8); tab = b.dataset.tab; render(); scrollTo(0, 0); });
+  $$('nav.tabs button').forEach(b => b.onclick = () => { if (tab !== b.dataset.tab) buzz(8); tab = b.dataset.tab; render(); $('#main').classList.add('enter'); scrollTo(0, 0); });
   ({ today: renderToday, week: renderWeek, focus: renderFocus, journal: renderJournal, you: renderYou })[tab]();
   bindTimeBtns($('#main'));
 }
@@ -870,17 +893,18 @@ function renderToday() {
     <section class="stack">
       <div class="tiles">${tiles.map(([id, ic, l]) => `<button class="tile" data-tile="${id}"><span class="tile-ico">${ic}</span>${l}</button>`).join('')}</div>
       ${planCard(k, plan, isToday)}
-      <div class="card work-card"><div class="row between"><h3>Work ${isToday ? 'today' : 'this day'}</h3><button class="btn ghost sm" id="editShifts">Change</button></div>
-        ${plan.shifts.length ? plan.shifts.map(x => `<div class="work-row"><span class="dot" style="background:${x.color}"></span><b>${esc(x.jobName)}</b><span class="muted">${esc(x.name)}</span><span class="work-time">${fmt(x.start)}–${fmt(x.end)}</span></div>`).join('') : '<p class="muted small" style="margin:6px 0 0">Day off. Tap Change to add a shift.</p>'}</div>
+      ${!plan.shifts.length || (isToday && Math.max(...plan.shifts.map(x => x.end)) <= nowInPlan(plan)) ? '' : `<div class="card work-card"><div class="row between"><h3>Work ${isToday ? 'today' : 'this day'}</h3><button class="btn ghost sm" id="editShifts">Change</button></div>
+        ${plan.shifts.length ? plan.shifts.map(x => `<div class="work-row"><span class="dot" style="background:${x.color}"></span><b>${esc(x.jobName)}</b><span class="muted">${esc(x.name)}</span><span class="work-time">${fmt(x.start)}–${fmt(x.end)}</span></div>`).join('') : '<p class="muted small" style="margin:6px 0 0">Day off. Tap Change to add a shift.</p>'}</div>`}
       <div class="card progress-card"><div class="ring">${progressRing(pct)}</div><div style="flex:1"><h3>${nd} of ${tasks.length} done</h3><div class="small muted">${pct === 100 ? 'Everything done. Nice work.' : 'Tick blocks as you go.'}</div></div>
         <button class="btn ${editMode ? 'accent' : 'ghost'} sm" id="editToggle" aria-pressed="${editMode}">${editMode ? 'Done editing' : 'Edit plan'}</button></div>
       ${editMode ? '<div class="note">Edit plan is on. Tap a time to move a block, use − and + to change its length, or skip it for today.</div>' : ''}
       ${plan.notes.map(n => `<div class="note">${esc(n)}</div>`).join('')}
       ${bdaysSoon(k, 1).map(p => { const n = nextBday(p, k); return `<div class="note bday-note"><span>🎂 ${n ? 'Tomorrow is' : 'Today is'} ${esc(p.name)}'s birthday</span>${n ? '' : `<span class="ct-row">${contactBtns(p)}</span>`}</div>`; }).join('')}
-      <ol class="timeline ${editMode ? 'editing' : ''}">
+      <ol class="timeline ${editMode ? 'editing' : ''} ${showPast || editMode ? 'show-past' : ''}">
+        ${(() => { const nn = isToday && !editMode ? nowInPlan(plan) : -1, np = nn < 0 ? 0 : plan.blocks.filter(b => b.end <= nn).length; return np ? `<li class="past-toggle"><button id="pastBtn" aria-expanded="${showPast}">${showPast ? 'Hide' : 'Show'} earlier today · ${np}</button></li>` : ''; })()}
         ${plan.blocks.map(b => {
-          const isNow = cur && cur.b.key === b.key, d = !!done[b.key], editable = editMode && !b.free && !b.shift;
-          return `<li class="tblock ${b.fixed ? 'fixed' : ''} ${b.free ? 'free' : ''} ${isNow ? 'is-now' : ''} ${d ? 'is-done' : ''} ${b.skipped ? 'is-skip' : ''}" style="--c:${b.color}" data-key="${esc(b.key)}">
+          const isNow = cur && cur.b.key === b.key, d = !!done[b.key], editable = editMode && !b.free && !b.shift, past = isToday && !editMode && b.end <= nowInPlan(plan);
+          return `<li class="tblock ${past ? 'is-past' : ''} ${b.fixed ? 'fixed' : ''} ${b.free ? 'free' : ''} ${isNow ? 'is-now' : ''} ${d ? 'is-done' : ''} ${b.skipped ? 'is-skip' : ''}" style="--c:${b.color}" data-key="${esc(b.key)}">
             ${editable ? `<button class="t t-edit" data-mv="${esc(b.key)}" aria-label="Move ${esc(b.name)}">${fmt(b.start)}</button>` : `<span class="t">${fmt(b.start)}</span>`}<span class="bar"></span>
             <div class="body"><div class="n">${b.free ? '' : esc(b.icon) + ' '}${esc(b.name)}</div><div class="m">${dur(b.end - b.start)}${b.inside ? ' · during your shift' : ''}${b.kind === 'diet' && mlog[b.meal] && mlog[b.meal] !== 'Ate' ? ' · ' + esc(mlog[b.meal]) : ''}${b.kind === 'gym' && gp ? ' · ' + esc(gp.name) : ''}${b.moved ? ' · moved' : ''}${b.skipped ? ' · skipped' : ''}${isNow ? ' · now' : ''}</div>
             ${editable ? `<div class="edit-row"><button class="mini" data-len="${esc(b.key)}" data-d="-5" aria-label="Shorter">−</button><button class="mini" data-len="${esc(b.key)}" data-d="5" aria-label="Longer">+</button><button class="mini wide" data-sk="${esc(b.key)}">${b.skipped ? 'Bring back' : 'Skip'}</button>${b.moved || b.extra ? `<button class="mini wide" data-rs="${esc(b.key)}">${b.extra ? 'Delete' : 'Reset'}</button>` : ''}</div>` : ''}${!editMode && !b.skipped && !d && ['diet', 'reading', 'gym'].includes(b.kind) ? `<div class="edit-row"><button class="mini wide qlog" data-qlog="${esc(b.key)}">${{ diet: 'Log meal', reading: 'Log pages', gym: 'Start workout' }[b.kind]}</button></div>` : ''}</div>
@@ -899,13 +923,14 @@ function renderToday() {
   $$('.tblock[data-key]').forEach(el => el.onclick = e => { if (Date.now() - justDragged < 500 || e.target.closest('.mini,.t-edit,.check')) return; open(el.dataset.key); });
   enableDial(k, plan); enableListDrag(k, plan);
   $('#editToggle').onclick = () => { editMode = !editMode; buzz(10); renderToday(); };
-  $('#editShifts').onclick = () => daySheet(k, renderToday);
+  $('#editShifts') && ($('#editShifts').onclick = () => daySheet(k, renderToday));
   $('#remBtn').onclick = remindSheet;
   $('#helpBtn').onclick = helpSheet;
   $('#addTask2') && ($('#addTask2').onclick = () => extraSheet(k));
   $$('[data-qlog]').forEach(x => x.onclick = e => { e.stopPropagation(); const bl = plan.blocks.find(y => y.key === x.dataset.qlog); if (bl.kind === 'gym') { tab = 'focus'; focusMode = 'gym'; gymDay = null; render(); scrollTo(0, 0); } else (bl.kind === 'diet' ? mealLogSheet : readLogSheet)(k, bl, renderToday); });
   bindContact($('#main'), renderToday);
   bindPlanCard(k, plan);
+  $('#pastBtn') && ($('#pastBtn').onclick = () => { showPast = !showPast; renderToday(); });
   $$('[data-tile]').forEach(b => b.onclick = () => {
     buzz(8); const t = b.dataset.tile;
     if (t === 'meditate') { tab = 'focus'; focusMode = 'meditate'; } else if (t === 'study') { tab = 'focus'; focusMode = 'study'; } else if (t === 'gym') { tab = 'focus'; focusMode = 'gym'; gymDay = null; }
@@ -960,7 +985,7 @@ function enableListDrag(k, plan) { // press and hold a block in the list, then s
           st = clampStart(plan, b, b.start + Math.round((p.y - y0) / PX), len);
           li.style.transform = `translateY(${(st - b.start) * PX}px)`;
           if (tEl) tEl.textContent = fmt(st);
-          if (Math.floor(st / 5) !== Math.floor(last / 5)) wheelClick(); last = st;
+          if (Math.floor(st / 15) !== Math.floor(last / 15)) wheelClick(); last = st;
           dragTip(b, st, len);
         };
         const up = () => {
@@ -990,12 +1015,14 @@ function enableDial(k, plan) { // drag around the ring to see any time; press an
   };
   const blockAt = m => plan.blocks.find(b => !b.inside && !b.free && m >= b.start && m < b.end) || plan.blocks.find(b => b.inside && m >= b.start && m < b.end)
     || (m >= plan.B ? { name: 'Sleep', icon: '😴', start: plan.B, end: plan.W + 1440 } : plan.blocks.find(b => b.free && m >= b.start && m < b.end));
+  let handA = null, targetA = 0, raf = 0;
+  const spin = () => { raf = 0; const d = ((targetA - handA) % 360 + 540) % 360 - 180; handA = Math.abs(d) < .08 ? targetA : handA + d * .32; hand.setAttribute('transform', `rotate(${handA.toFixed(2)})`); if (handA !== targetA) raf = requestAnimationFrame(spin); };
   const showAt = m => {
-    hand.style.display = ''; hand.setAttribute('transform', `rotate(${((m % 1440) / 1440 * 360).toFixed(2)})`);
+    hand.style.display = ''; targetA = (m % 1440) / 1440 * 360; if (handA == null) handA = targetA; if (!raf) raf = requestAnimationFrame(spin);
     const b = blockAt(m);
     center.innerHTML = `<span class="now-label">${fmt(m)}</span><span class="now-name">${b ? esc(b.free ? 'Free time' : b.name) : 'Free time'}</span><span class="now-left">${b ? `${fmt(b.start)} – ${fmt(b.end)}` : ''}</span>`;
   };
-  const reset = () => { hand.style.display = 'none'; center.innerHTML = orig; };
+  const reset = () => { hand.style.display = 'none'; handA = null; center.innerHTML = orig; };
   let resetT = 0, lastM = null;
   svg.style.touchAction = 'none';
   svg.addEventListener('contextmenu', e => e.preventDefault());
@@ -1016,7 +1043,7 @@ function enableDial(k, plan) { // drag around the ring to see any time; press an
       let d = m - m0; if (d > 720) d -= 1440; if (d < -720) d += 1440;
       st = clampStart(plan, b, b.start + d, len);
       arc.setAttribute('d', arcPath(r, st + 1, Math.max(st + len, st + 4) - 1));
-      if (Math.floor(st / 5) !== Math.floor(last / 5)) wheelClick(); last = st;
+      if (Math.floor(st / 15) !== Math.floor(last / 15)) wheelClick(); last = st;
       center.innerHTML = `<span class="now-label">Moving</span><span class="now-name">${esc(b.name)}</span><span class="now-left">${fmt(st)} – ${fmt(st + len)}</span>`;
       dragTip(b, st, len);
     };
@@ -1219,7 +1246,7 @@ function renderWeek() {
   $('#nw').onclick = () => { weekStart = addDays(weekStart, 7); renderWeek(); };
   $$('[data-cell]').forEach(b => b.onclick = () => { const [k, j] = b.dataset.cell.split('|'); cellSheet(k, j); });
   $$('[data-plan]').forEach(b => b.onclick = () => { viewDay = b.dataset.plan === todayKey() ? null : b.dataset.plan; tab = 'today'; render(); scrollTo(0, 0); });
-  $$('[data-rj]').forEach(b => b.onclick = () => { rosterJob = b.dataset.rj; tick(); renderWeek(); });
+  $$('[data-rj]').forEach(b => b.onclick = () => { rosterJob = b.dataset.rj; renderWeek(); });
   const asSaved = x => ({ job: x.job, name: x.name, start: toHM(x.start), end: toHM(x.end) });
   const keepOthers = k => one ? shiftsFor(k).filter(x => x.job !== J.id).map(asSaved) : []; // in one-job view, other jobs are left alone
   const setDay = (k, list) => { D.overrides[k] = list.length ? { shifts: list } : { off: true }; };
@@ -1373,6 +1400,7 @@ function renderFocus() {
   const sub = { meditate: 'Breathe, then begin', study: 'One subject at a time', gym: 'Your training week' }[focusMode];
   $('#main').innerHTML = topbar('Focus', sub) + `
   <div class="stack" style="max-width:640px;margin:0 auto">
+    ${focusMode === 'gym' ? '' : ambientCard()}
     <div class="seg" role="group"><button data-fm="meditate" aria-pressed="${focusMode === 'meditate'}">Meditate</button><button data-fm="study" aria-pressed="${focusMode === 'study'}">Study</button><button data-fm="gym" aria-pressed="${focusMode === 'gym'}">Gym</button></div>
     <div id="focusBody" class="stack"></div></div>`;
   bindLock($('#main'));
@@ -1380,8 +1408,10 @@ function renderFocus() {
     if (b.dataset.fm === focusMode) return;
     if (timer.running && !confirmStop()) return;
     if (!timer.running) { timer.left = 0; timer.total = 0; timer.mode = null; }
+    if (!timer.running) ambStop();
     focusMode = b.dataset.fm; renderFocus();
   });
+  if (focusMode !== 'gym') bindAmbient();
   ({ meditate: meditateView, study: studyView, gym: gymView })[focusMode]();
 }
 function confirmStop() { if (confirm('A session is running. Stop it?')) { stopTimers(); timer.mode = null; timer.left = 0; return true; } return false; }
@@ -1429,11 +1459,10 @@ function ambStart(kind) {
   } catch {}
 }
 function ambStop() { if (amb.stop) { amb.stop(); amb.stop = null; amb.out = null; } }
-function ambientCard() {
+function ambientCard() { // background sound, kept at the top of Focus
   const cur = D.settings.ambient || 'off';
-  return `<div class="card stack"><h3>Background sound</h3><div class="row wrap">${Object.entries(AMBIENT).map(([id, [n, ic]]) => `<button class="chip" data-amb="${id}" aria-pressed="${cur === id}">${ic} ${n}</button>`).join('')}</div>
-    <label class="row" style="gap:10px"><span class="small muted">Volume</span><input type="range" id="ambv" min="0.05" max="1" step="0.05" value="${D.settings.ambVol ?? .6}" style="flex:1" aria-label="Background sound volume"></label>
-    <p class="small muted" style="margin:0">Tap a sound to hear it. It plays during your sessions and stops when they end.</p></div>`;
+  return `<div class="card amb-bar"><div class="row between"><b class="small">🎧 Background sound</b><label class="row amb-vol"><span class="small muted">Volume</span><input type="range" id="ambv" min="0.05" max="1" step="0.05" value="${D.settings.ambVol ?? .6}" aria-label="Background sound volume"></label></div>
+    <div class="amb-chips">${Object.entries(AMBIENT).map(([id, [n, ic]]) => `<button class="chip" data-amb="${id}" aria-pressed="${cur === id}">${ic} ${n}</button>`).join('')}</div></div>`;
 }
 function bindAmbient() {
   $$('[data-amb]').forEach(b => b.onclick = () => { D.settings.ambient = b.dataset.amb; save(); ambStart(b.dataset.amb); $$('[data-amb]').forEach(x => x.setAttribute('aria-pressed', x === b)); });
@@ -1456,9 +1485,7 @@ function meditateView() {
     : `<div class="card stack"><h3>Breathing pattern</h3><div class="row wrap">${Object.entries(PATTERNS).map(([id, p]) => `<button class="chip" data-pat="${id}" aria-pressed="${medSel.pat === id}">${p.name}</button>`).join('')}</div><p class="muted small" style="margin:0">${P.about}</p>
       <h3>Length</h3><div class="row wrap">${[3, 5, 10, 15, 20, 30].map(m => `<button class="chip" data-min="${m}" aria-pressed="${medSel.mins === m}">${m} min</button>`).join('')}</div>
       <h3>Bell during the session</h3><div class="row wrap">${[[0, 'Off'], [2, 'Every 2 min'], [5, 'Every 5 min']].map(([v, l]) => `<button class="chip" data-ib="${v}" aria-pressed="${medSel.ivBell === v}">${l}</button>`).join('')}</div></div>`}
-    ${ambientCard()}
     <div class="card journey">${journeyRing(n)}<div><b>Day ${n} of your 66-day journey</b><div class="small muted">New habits take about 66 days on average. Missing one day does not reset your progress. ${dur(wk)} this week.</div></div></div>`;
-  bindAmbient();
   $$('[data-mt]').forEach(b => b.onclick = () => { if (busy) return toast('End the session first'); medSel.type = b.dataset.mt; meditateView(); });
   $$('[data-pat]').forEach(b => b.onclick = () => { if (busy) return; medSel.pat = b.dataset.pat; meditateView(); });
   $$('[data-min]').forEach(b => b.onclick = () => { if (busy) return; medSel.mins = +b.dataset.min; meditateView(); });
@@ -1529,9 +1556,7 @@ function studyView() {
     <div class="card stack"><h3>Subject</h3><div class="row wrap">${subs.map(s => `<button class="chip" data-subj="${s.id}" aria-pressed="${studySel.subj === s.id}"><span class="dot" style="background:${s.color};display:inline-block;margin-right:6px"></span>${esc(s.name)}</button>`).join('')}<button class="chip" id="addSub">+ Subject</button></div>
       <h3>Focus length</h3><div class="row wrap">${[15, 25, 45, 60, 90].map(m => `<button class="chip" data-sm="${m}" aria-pressed="${studySel.mins === m}">${m} min</button>`).join('')}</div>
       <h3>Break</h3><div class="row wrap">${[5, 10, 15].map(m => `<button class="chip" data-sb="${m}" aria-pressed="${studySel.brk === m}">${m} min</button>`).join('')}</div></div>
-    ${ambientCard()}
     <div class="card stack"><h3>This week</h3>${per.map(({ s, m }) => `<div class="list-row"><span class="dot" style="background:${s.color}"></span><span style="flex:1">${esc(s.name)}</span><b>${dur(m)}</b><button class="chip" data-delsub="${s.id}" aria-label="Remove ${esc(s.name)}">Remove</button></div>`).join('') || '<div class="empty">Add a subject to track your study time.</div>'}</div>`;
-  bindAmbient();
   $$('[data-subj]').forEach(b => b.onclick = () => { if (busy) return; studySel.subj = b.dataset.subj; studyView(); });
   $$('[data-sm]').forEach(b => b.onclick = () => { if (busy) return; studySel.mins = +b.dataset.sm; studyView(); });
   $$('[data-sb]').forEach(b => b.onclick = () => { studySel.brk = +b.dataset.sb; studyView(); });
@@ -1809,17 +1834,30 @@ function prioItems(k, plan) { // one row per task for the day, most important fi
     .concat((plan.missing || []).map(cid => { const c = D.cats.find(c => c.id === cid); return c && { id: 'c:' + cid, name: c.name, lv: 4 - c.prio, mins: c.mins, out: true }; }).filter(Boolean));
   return items.concat(out.filter(o => !map.has(o.id))).sort((a, b) => a.lv - b.lv || (a.out ? 1 : 0) - (b.out ? 1 : 0) || (a.start || 0) - (b.start || 0));
 }
+let showDonePrio = false, showPast = false;
+function nowInPlan(plan) { let n = nowMin(); if (n < plan.W - 120) n += 1440; return n; }
 function planCard(k, plan, isToday) {
-  const dp = D.dayplan[k], items = prioItems(k, plan), inPlan = items.filter(i => !i.out), nd = inPlan.filter(i => i.done).length, tk = addDays(todayKey(), 1), evening = new Date().getHours() >= 18;
+  const dp = D.dayplan[k], all = prioItems(k, plan), tk = addDays(todayKey(), 1), evening = new Date().getHours() >= 18, n = isToday ? nowInPlan(plan) : -1;
+  const isPast = it => isToday && !it.out && it.blocks && Math.max(...it.blocks.map(b => b.end)) <= n;
+  const open = all.filter(it => !it.done && !isPast(it)), closed = all.filter(it => it.done || isPast(it));
+  const inPlan = all.filter(i => !i.out), nd = inPlan.filter(i => i.done).length, pct = inPlan.length ? nd / inPlan.length : 0;
   const tom = isToday && evening ? `<button class="btn ${D.dayplan[tk] ? 'ghost' : 'accent'} sm" data-plan="${tk}">🌙 ${D.dayplan[tk] ? "Change tomorrow's plan" : 'Plan tomorrow'}</button>` : '';
-  return `<div class="card plan-card stack"><div class="row between"><div><h3>${isToday ? "Today's priorities" : 'Priorities'}</h3><div class="small muted">${nd} of ${inPlan.length} done</div></div><button class="btn ${dp ? 'ghost' : 'accent'} sm" data-plan="${k}">${dp ? 'Change plan' : '🗒️ Plan ' + (isToday ? 'your day' : 'this day')}</button></div>
+  const row = it => `<li class="prow ${it.done ? 'is-done' : ''} ${it.out ? 'is-out' : ''}" style="--c:${PRIO[it.lv].color}">
+      <span class="ptime">${it.out ? '—' : fmt(it.start).replace(' ', '<small>') + '</small>'}</span>
+      <div class="ptxt"><b>${esc(it.name)}</b><span class="small muted">${it.out ? `Doesn't fit · ${dur(it.mins)}` : `${dur(it.mins)}${it.blocks.length > 1 ? ` in ${it.blocks.length} parts` : ''}`}</span></div>
+      ${it.out ? (it.task ? `<button class="mini wide" data-pmove="${it.task}">Move to tomorrow</button>` : '<span class="small muted">Not today</span>') : `<button class="check" role="checkbox" aria-checked="${it.done}" data-pdone="${it.id}" aria-label="Mark ${esc(it.name)} done" style="--c:${PRIO[it.lv].color}">${ICON.check}</button>`}</li>`;
+  const groups = [1, 2, 3].map(lv => { const its = open.filter(i => i.lv === lv); return its.length ? `<div class="pgroup" style="--c:${PRIO[lv].color}"><div class="pghead"><span class="pnum sm">${lv}</span>${PRIO[lv].name}<span class="pgcount">${its.length}</span></div><ol class="plist">${its.map(row).join('')}</ol></div>` : ''; }).join('');
+  return `<div class="card plan-card stack">
+    <div class="row between"><div class="pc-head"><svg class="pc-ring" viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="15" fill="none" stroke="var(--track)" stroke-width="4"/><circle cx="18" cy="18" r="15" fill="none" stroke="var(--accent)" stroke-width="4" stroke-linecap="round" stroke-dasharray="${(94.2 * pct).toFixed(1)} 94.2" transform="rotate(-90 18 18)"/></svg><div><h3>${isToday ? "Today's priorities" : 'Priorities'}</h3><div class="small muted">${nd} of ${inPlan.length} done${open.length ? ` · ${open.length} to go` : ''}</div></div></div>
+      <button class="btn ${dp ? 'ghost' : 'accent'} sm" data-plan="${k}">${dp ? 'Change plan' : '🗒️ Plan ' + (isToday ? 'your day' : 'this day')}</button></div>
     ${dp ? '' : `<p class="small muted" style="margin:0">Your daily tasks are already fitted around ${plan.shifts.length ? 'your shifts' : 'the day'}. Tap Plan to add extra tasks, skip some, or change what comes first.</p>`}
-    <div class="prio-key small">${[1, 2, 3].map(p => `<span><i style="background:${PRIO[p].color}">${p}</i>${PRIO[p].name}</span>`).join('')}</div>
-    <ol class="plist">${items.map(it => `<li class="prow ${it.done ? 'is-done' : ''} ${it.out ? 'is-out' : ''}" style="--c:${PRIO[it.lv].color}"><span class="pnum sm" aria-label="Priority ${it.lv}, ${PRIO[it.lv].name}">${it.lv}</span><div class="ptxt"><b>${esc(it.name)}</b><span class="small muted">${it.out ? `Doesn't fit · ${dur(it.mins)}` : `${fmt(it.start)} · ${dur(it.mins)}${it.blocks.length > 1 ? ` in ${it.blocks.length} parts` : ''}`}</span></div>${it.out ? (it.task ? `<button class="mini wide" data-pmove="${it.task}">Move to tomorrow</button>` : '<span class="small muted">Not today</span>') : `<button class="check" role="checkbox" aria-checked="${it.done}" data-pdone="${it.id}" aria-label="Mark ${esc(it.name)} done" style="--c:${PRIO[it.lv].color}">${ICON.check}</button>`}</li>`).join('') || '<li class="empty">Nothing planned. Tap Plan to add tasks.</li>'}</ol>
+    ${groups || `<div class="pc-empty">${all.length ? '🎉 All done. Nice work.' : 'Nothing planned. Tap Plan to add tasks.'}</div>`}
+    ${closed.length ? `<button class="pc-more" id="pcMore" aria-expanded="${showDonePrio}">${showDonePrio ? 'Hide' : 'Show'} done and earlier · ${closed.length}</button>${showDonePrio ? `<ol class="plist faded">${closed.map(row).join('')}</ol>` : ''}` : ''}
     ${tom ? `<div class="row">${tom}</div>` : ''}</div>`;
 }
 function bindPlanCard(k, plan) {
   $$('[data-plan]').forEach(b => b.onclick = () => planSheet(b.dataset.plan));
+  $('#pcMore') && ($('#pcMore').onclick = () => { showDonePrio = !showDonePrio; renderToday(); });
   $$('[data-pdone]').forEach(b => b.onclick = () => {
     const it = prioItems(k, plan).find(i => i.id === b.dataset.pdone); if (!it) return;
     const dn = (D.done[k] = D.done[k] || {});
