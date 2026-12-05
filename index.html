@@ -477,6 +477,17 @@ input[type=range]{accent-color:var(--accent)}
 .roster-filter{overflow-x:auto;scrollbar-width:none}
 .roster-filter button{white-space:nowrap;flex:1 0 auto}
 .r-name{display:block;font-size:.68rem;font-weight:800;opacity:.8}
+/* ---------- turn the dial, drag blocks ---------- */
+.tblock{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.tblock.dragging{z-index:5;position:relative;transition:none;box-shadow:0 14px 30px -10px rgba(0,0,0,.45),0 0 0 2px var(--c);border-radius:14px;background:var(--surface)}
+.tblock.dragging .t{color:var(--text);font-weight:800}
+.arc.dragging{filter:drop-shadow(0 0 6px var(--text))}
+.dial3d svg{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;cursor:grab}
+.drag-tip{position:fixed;left:50%;top:calc(env(safe-area-inset-top,0px) + 12px);transform:translateX(-50%);z-index:70;display:flex;flex-direction:column;align-items:center;gap:1px;padding:10px 18px;border-radius:18px;background:var(--text);color:var(--bg);box-shadow:0 12px 28px -10px rgba(0,0,0,.5);text-align:center;pointer-events:none;max-width:92vw}
+.drag-tip b{font-size:.9rem}
+.drag-tip .dt-time{font-family:var(--display);font-weight:800;font-size:1.2rem;font-variant-numeric:tabular-nums;white-space:nowrap}
+.drag-tip .dt-delta{font-size:.74rem;opacity:.8}
+.dial-tip{text-align:center;margin:0}
 </style>
 </head>
 <body>

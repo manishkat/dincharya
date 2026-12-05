@@ -408,22 +408,23 @@ function buildDay(k, opts = {}) {
   };
   const clockRange = (name) => { const [a, b] = CLOCKWIN[name]; for (const off of [0, 1440, -1440]) { const lo = Math.max(a + off, W), hi = Math.min(b + off, B); if (hi - lo >= 15) return [lo, hi]; } return null; };
 
-  // work: get ready, travel, each shift, travel between jobs, travel home
+  // work: get ready, travel, each shift, travel between jobs, travel home (each can be moved by hand)
   const tv = x => x.travel != null && x.travel !== '' ? +x.travel : commute; // each job can have its own travel time
+  const addW = bl => { const mv = moves[bl.key]; if (mv && !bl.shift) { let st = toMin(mv.start); st = [st, st + 1440, st - 1440].sort((x, y) => Math.abs(x - bl.start) - Math.abs(y - bl.start))[0]; bl = { ...bl, start: st, end: st + (+mv.len || bl.end - bl.start), moved: true }; } if (!bl.shift) bl.skipped = !!skip[bl.key]; add(bl); };
   shifts.forEach((x, i) => {
     const prev = shifts[i - 1], t = tv(x);
     if (i === 0) {
-      if (ready) add({ key: 'ready', name: 'Get ready', icon: '👟', color: '#5B6177', start: x.start - t - ready, end: x.start - t, fixed: true, work: true });
-      if (t) add({ key: 'go0', name: `Travel to ${x.jobName}`, icon: '🚗', color: '#5B6177', start: x.start - t, end: x.start, fixed: true, work: true });
+      if (ready) addW({ key: 'ready', name: 'Get ready', icon: '👟', color: '#5B6177', start: x.start - t - ready, end: x.start - t, fixed: true, work: true });
+      if (t) addW({ key: 'go0', name: `Travel to ${x.jobName}`, icon: '🚗', color: '#5B6177', start: x.start - t, end: x.start, fixed: true, work: true });
     } else if (t && x.start - prev.end >= tv(prev) + t + 60) { // long gap: go home, then out again
-      add({ key: 'home' + i, name: 'Travel home', icon: '🚗', color: '#5B6177', start: prev.end, end: prev.end + tv(prev), fixed: true, work: true });
-      add({ key: 'go' + i, name: `Travel to ${x.jobName}`, icon: '🚗', color: '#5B6177', start: x.start - t, end: x.start, fixed: true, work: true });
+      addW({ key: 'home' + i, name: 'Travel home', icon: '🚗', color: '#5B6177', start: prev.end, end: prev.end + tv(prev), fixed: true, work: true });
+      addW({ key: 'go' + i, name: `Travel to ${x.jobName}`, icon: '🚗', color: '#5B6177', start: x.start - t, end: x.start, fixed: true, work: true });
     } else if (t) {
       const st = Math.max(prev.end, x.start - t);
-      if (x.start > st) add({ key: 'go' + i, name: `Travel to ${x.jobName}`, icon: '🚗', color: '#5B6177', start: st, end: x.start, fixed: true, work: true });
+      if (x.start > st) addW({ key: 'go' + i, name: `Travel to ${x.jobName}`, icon: '🚗', color: '#5B6177', start: st, end: x.start, fixed: true, work: true });
     }
     add({ key: 'shift' + i, name: `${x.jobName} · ${x.name}`, icon: '💼', color: x.color, start: x.start, end: x.end, fixed: true, work: true, shift: true });
-    if (i === shifts.length - 1 && t) add({ key: 'back', name: 'Travel home', icon: '🚗', color: '#5B6177', start: x.end, end: x.end + t, fixed: true, work: true });
+    if (i === shifts.length - 1 && t) addW({ key: 'back', name: 'Travel home', icon: '🚗', color: '#5B6177', start: x.end, end: x.end + t, fixed: true, work: true });
   });
   // one-off tasks the person added for this day
   for (const x of (D.extras[k] || [])) { const st = toMin(x.start) + (toMin(x.start) < W - 60 ? 1440 : 0); add({ key: 'x:' + x.id, extra: x.id, kind: 'extra', name: x.name, icon: x.icon || '📌', color: x.color || '#E07A3F', start: st, end: st + x.mins }); }
@@ -863,6 +864,7 @@ function renderToday() {
       </div>
       <div class="daykind"><span class="pill">${kindLabel}</span><span class="pill">Wake ${fmt(plan.W)}</span><span class="pill">Bed ${fmt(plan.B)}</span></div>
       ${legend(plan)}
+      <p class="small muted dial-tip">Drag around the clock to see any time. Press and hold a block, here or in the list, to move it.</p>
       <div class="row between daynav"><button class="btn ghost sm" data-day="-1" aria-label="Previous day">‹ Prev</button>${isToday ? '' : '<button class="btn ghost sm" data-day="0">Today</button>'}<button class="btn ghost sm" data-day="1" aria-label="Next day">Next ›</button></div>
     </section>
     <section class="stack">
@@ -877,7 +879,7 @@ function renderToday() {
       ${bdaysSoon(k, 1).map(p => { const n = nextBday(p, k); return `<div class="note bday-note"><span>🎂 ${n ? 'Tomorrow is' : 'Today is'} ${esc(p.name)}'s birthday</span>${n ? '' : `<span class="ct-row">${contactBtns(p)}</span>`}</div>`; }).join('')}
       <ol class="timeline ${editMode ? 'editing' : ''}">
         ${plan.blocks.map(b => {
-          const isNow = cur && cur.b.key === b.key, d = !!done[b.key], editable = editMode && !b.fixed && !b.free;
+          const isNow = cur && cur.b.key === b.key, d = !!done[b.key], editable = editMode && !b.free && !b.shift;
           return `<li class="tblock ${b.fixed ? 'fixed' : ''} ${b.free ? 'free' : ''} ${isNow ? 'is-now' : ''} ${d ? 'is-done' : ''} ${b.skipped ? 'is-skip' : ''}" style="--c:${b.color}" data-key="${esc(b.key)}">
             ${editable ? `<button class="t t-edit" data-mv="${esc(b.key)}" aria-label="Move ${esc(b.name)}">${fmt(b.start)}</button>` : `<span class="t">${fmt(b.start)}</span>`}<span class="bar"></span>
             <div class="body"><div class="n">${b.free ? '' : esc(b.icon) + ' '}${esc(b.name)}</div><div class="m">${dur(b.end - b.start)}${b.inside ? ' · during your shift' : ''}${b.kind === 'diet' && mlog[b.meal] && mlog[b.meal] !== 'Ate' ? ' · ' + esc(mlog[b.meal]) : ''}${b.kind === 'gym' && gp ? ' · ' + esc(gp.name) : ''}${b.moved ? ' · moved' : ''}${b.skipped ? ' · skipped' : ''}${isNow ? ' · now' : ''}</div>
@@ -894,8 +896,8 @@ function renderToday() {
   $$('[data-day]').forEach(b => b.onclick = () => { const n = +b.dataset.day; viewDay = n === 0 ? null : addDays(k, n); if (viewDay === todayKey()) viewDay = null; renderToday(); });
   $$('[data-check]').forEach(b => b.onclick = e => { e.stopPropagation(); const key = b.dataset.check; D.done[k] = D.done[k] || {}; D.done[k][key] = !D.done[k][key]; if (!D.done[k][key]) delete D.done[k][key]; else { buzz(12); tick(); } save(); renderToday(); });
   const open = key => { const b = plan.blocks.find(x => x.key === key); if (b && !b.free) blockSheet(k, b); };
-  $$('.tblock[data-key]').forEach(el => el.onclick = e => { if (e.target.closest('.mini,.t-edit,.check')) return; open(el.dataset.key); });
-  $$('.arc').forEach(el => el.onclick = () => open(el.getAttribute('data-key')));
+  $$('.tblock[data-key]').forEach(el => el.onclick = e => { if (Date.now() - justDragged < 500 || e.target.closest('.mini,.t-edit,.check')) return; open(el.dataset.key); });
+  enableDial(k, plan); enableListDrag(k, plan);
   $('#editToggle').onclick = () => { editMode = !editMode; buzz(10); renderToday(); };
   $('#editShifts').onclick = () => daySheet(k, renderToday);
   $('#remBtn').onclick = remindSheet;
@@ -913,9 +915,141 @@ function renderToday() {
   $$('[data-mv]').forEach(b => b.onclick = async e => { e.stopPropagation(); const bl = plan.blocks.find(x => x.key === b.dataset.mv); const v = await pickTime(toHM(bl.start), `Move ${bl.name}`); if (v) { moveBlock(k, bl, v, bl.end - bl.start); renderToday(); } });
   $$('[data-len]').forEach(b => b.onclick = e => { e.stopPropagation(); const bl = plan.blocks.find(x => x.key === b.dataset.len); const len = Math.max(5, bl.end - bl.start + +b.dataset.d); moveBlock(k, bl, toHM(bl.start), len); tick(); renderToday(); });
   $$('[data-sk]').forEach(b => b.onclick = e => { e.stopPropagation(); D.skip[k] = D.skip[k] || {}; if (D.skip[k][b.dataset.sk]) delete D.skip[k][b.dataset.sk]; else D.skip[k][b.dataset.sk] = true; save(); renderToday(); });
-  $$('[data-rs]').forEach(b => b.onclick = e => { e.stopPropagation(); const key = b.dataset.rs; if (key.startsWith('x:')) D.extras[k] = (D.extras[k] || []).filter(x => 'x:' + x.id !== key); else if (key.startsWith('p:')) { const t = ((D.dayplan[k] || {}).tasks || []).find(t => key.startsWith('p:' + t.id)); if (t) delete t.start; } else if (D.moves[k]) delete D.moves[k][key]; save(); renderToday(); });
+  $$('[data-rs]').forEach(b => b.onclick = e => { e.stopPropagation(); const key = b.dataset.rs; if (key.startsWith('x:')) D.extras[k] = (D.extras[k] || []).filter(x => 'x:' + x.id !== key); else if (key.startsWith('p:')) { const t = ((D.dayplan[k] || {}).tasks || []).find(t => key.startsWith('p:' + t.id)); if (t) delete t.start; } else if (D.moves[k]) { delete D.moves[k][key]; if (key === 'ready' || key === 'go0') { delete D.moves[k].ready; delete D.moves[k].go0; } } save(); renderToday(); });
+}
+/* ================= move things by hand: turn the dial, press and hold a block to drag it ================= */
+let justDragged = 0;
+const ptOf = e => { const t = e.touches ? (e.touches[0] || e.changedTouches[0]) : e; return { x: t.clientX, y: t.clientY }; };
+function moveLimits(plan, b, len) { // earliest and latest start a block may be dragged to
+  const sh = plan.shifts, key = b.key;
+  if (!b.work || b.shift || !sh.length) return [b.start - 720, b.start + 720];
+  const go0 = plan.blocks.find(x => x.key === 'go0'), gl = go0 ? go0.end - go0.start : 0;
+  if (key === 'ready') return [plan.W - 240, sh[0].start - Math.min(5, gl) - len]; // getting ready ends before you leave (travel can shrink to 5 min)
+  if (key === 'go0') return [plan.W - 240, sh[0].start - len];              // arrive by the start of the shift
+  if (key === 'back') { const e = Math.max(...sh.map(x => x.end)); return [e, e + 600]; } // leave after the last shift
+  const i = +key.replace(/\D/g, ''), prev = sh[i - 1], next = sh[i];
+  if (prev && next) return [prev.end, next.start - len];                    // travel between two jobs
+  return [b.start - 720, b.start + 720];
+}
+const clampStart = (plan, b, st, len) => { const [lo, hi] = moveLimits(plan, b, len); return Math.max(lo, Math.min(hi, st)); };
+function dragTip(b, st, len) {
+  let el = $('.drag-tip'); if (!el) { el = document.createElement('div'); el.className = 'drag-tip'; el.setAttribute('aria-live', 'polite'); document.body.appendChild(el); }
+  const d = st - b.start;
+  el.innerHTML = `<b>${esc(b.icon || '')} ${esc(b.name)}</b><span class="dt-time">${fmt(st)} – ${fmt(st + len)}</span><span class="dt-delta">${d === 0 ? 'No change' : (d > 0 ? '+' : '−') + dur(Math.abs(d)) + (d > 0 ? ' later' : ' earlier')}${(b.key === 'ready' || b.key === 'go0') && d ? ' · travel moves with it' : ''}</span>`;
+}
+const hideTip = () => $$('.drag-tip').forEach(x => x.remove());
+function enableListDrag(k, plan) { // press and hold a block in the list, then slide up or down: 1 minute per 2 px
+  const PX = 2;
+  $$('.tblock[data-key]').forEach(li => {
+    const b = plan.blocks.find(x => x.key === li.dataset.key); if (!b || b.free || b.shift) return;
+    const len = b.end - b.start, tEl = li.querySelector('.t');
+    const press = e => {
+      if (e.target.closest('.mini,.check,.t-edit') || (e.button != null && e.button !== 0 && !e.touches)) return;
+      const p0 = ptOf(e); let timer, moved = false;
+      const early = ev => { const p = ptOf(ev); if (Math.hypot(p.x - p0.x, p.y - p0.y) > 8) { moved = true; stop(); } };
+      const stop = () => { clearTimeout(timer); removeEventListener('touchmove', early); removeEventListener('mousemove', early); removeEventListener('touchend', stop); removeEventListener('mouseup', stop); };
+      addEventListener('touchmove', early, { passive: true }); addEventListener('mousemove', early); addEventListener('touchend', stop); addEventListener('mouseup', stop);
+      timer = setTimeout(() => {
+        stop(); if (moved) return;
+        let y0 = p0.y, st = b.start, last = st;
+        li.classList.add('dragging'); buzz(25); wheelClick(); dragTip(b, st, len);
+        const mv = ev => {
+          if (ev.cancelable) ev.preventDefault();
+          const p = ptOf(ev);
+          if (p.y < 90) { scrollBy(0, -10); y0 += 10; } else if (p.y > innerHeight - 130) { scrollBy(0, 10); y0 -= 10; } // scroll the page near the edges
+          st = clampStart(plan, b, b.start + Math.round((p.y - y0) / PX), len);
+          li.style.transform = `translateY(${(st - b.start) * PX}px)`;
+          if (tEl) tEl.textContent = fmt(st);
+          if (Math.floor(st / 5) !== Math.floor(last / 5)) wheelClick(); last = st;
+          dragTip(b, st, len);
+        };
+        const up = () => {
+          removeEventListener('touchmove', mv); removeEventListener('mousemove', mv); removeEventListener('touchend', up); removeEventListener('touchcancel', up); removeEventListener('mouseup', up);
+          justDragged = Date.now(); hideTip();
+          if (st !== b.start) { moveBlock(k, b, toHM(st), len); buzz(15); toast(`${b.name} now ${fmt(st)}–${fmt(st + len)}`); }
+          renderToday();
+        };
+        addEventListener('touchmove', mv, { passive: false }); addEventListener('mousemove', mv); addEventListener('touchend', up); addEventListener('touchcancel', up); addEventListener('mouseup', up);
+      }, 380);
+    };
+    li.addEventListener('touchstart', press, { passive: true });
+    li.addEventListener('mousedown', press);
+    li.addEventListener('contextmenu', e => e.preventDefault());
+  });
+}
+function enableDial(k, plan) { // drag around the ring to see any time; press and hold a coloured block to move it
+  const wrap = $('#dialwrap'), svg = wrap && wrap.querySelector('svg'), center = wrap && wrap.querySelector('.dial-center'); if (!svg || !center) return;
+  const orig = center.innerHTML, NS = 'http://www.w3.org/2000/svg';
+  const hand = document.createElementNS(NS, 'g'); hand.setAttribute('class', 'scrub-hand'); hand.style.display = 'none'; hand.style.pointerEvents = 'none';
+  hand.innerHTML = '<line x1="0" y1="-78" x2="0" y2="-134" stroke="var(--text)" stroke-width="3" stroke-linecap="round"/><circle cx="0" cy="-118" r="11" fill="var(--accent)" stroke="var(--bg)" stroke-width="3"/>';
+  svg.appendChild(hand);
+  const minAt = p => {
+    const r = svg.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+    let a = Math.atan2(p.y - cy, p.x - cx) + Math.PI / 2; if (a < 0) a += 2 * Math.PI;
+    let m = Math.round(a / (2 * Math.PI) * 1440) % 1440; while (m < plan.W) m += 1440; while (m >= plan.W + 1440) m -= 1440; return m;
+  };
+  const blockAt = m => plan.blocks.find(b => !b.inside && !b.free && m >= b.start && m < b.end) || plan.blocks.find(b => b.inside && m >= b.start && m < b.end)
+    || (m >= plan.B ? { name: 'Sleep', icon: '😴', start: plan.B, end: plan.W + 1440 } : plan.blocks.find(b => b.free && m >= b.start && m < b.end));
+  const showAt = m => {
+    hand.style.display = ''; hand.setAttribute('transform', `rotate(${((m % 1440) / 1440 * 360).toFixed(2)})`);
+    const b = blockAt(m);
+    center.innerHTML = `<span class="now-label">${fmt(m)}</span><span class="now-name">${b ? esc(b.free ? 'Free time' : b.name) : 'Free time'}</span><span class="now-left">${b ? `${fmt(b.start)} – ${fmt(b.end)}` : ''}</span>`;
+  };
+  const reset = () => { hand.style.display = 'none'; center.innerHTML = orig; };
+  let resetT = 0, lastM = null;
+  svg.style.touchAction = 'none';
+  svg.addEventListener('contextmenu', e => e.preventDefault());
+  svg.addEventListener('pointerdown', e => {
+    if (e.button !== 0) return;
+    e.preventDefault(); clearTimeout(resetT); wrap.firstElementChild.style.transform = '';
+    const p0 = { x: e.clientX, y: e.clientY }, arc = e.target.closest('.arc'), b = arc && plan.blocks.find(x => x.key === arc.dataset.key);
+    const len = b ? b.end - b.start : 0, r = b && b.inside ? 94 : 118, m0 = minAt(p0);
+    let mode = null, moved = false, st = b ? b.start : 0, last = st;
+    try { svg.setPointerCapture(e.pointerId); } catch {}
+    const lp = b && !b.free && !b.shift ? setTimeout(() => { if (!moved) { mode = 'block'; buzz(25); wheelClick(); arc.classList.add('dragging'); center.innerHTML = `<span class="now-label">Moving</span><span class="now-name">${esc(b.name)}</span><span class="now-left">${fmt(st)} – ${fmt(st + len)}</span>`; } }, 380) : 0;
+    const mv = ev => {
+      const p = { x: ev.clientX, y: ev.clientY };
+      if (!moved && Math.hypot(p.x - p0.x, p.y - p0.y) > 6) { moved = true; if (!mode) { mode = 'scrub'; clearTimeout(lp); } }
+      if (!mode) return;
+      const m = minAt(p);
+      if (mode === 'scrub') { if (lastM !== null && Math.floor(m / 15) !== Math.floor(lastM / 15)) wheelClick(); lastM = m; showAt(m); return; }
+      let d = m - m0; if (d > 720) d -= 1440; if (d < -720) d += 1440;
+      st = clampStart(plan, b, b.start + d, len);
+      arc.setAttribute('d', arcPath(r, st + 1, Math.max(st + len, st + 4) - 1));
+      if (Math.floor(st / 5) !== Math.floor(last / 5)) wheelClick(); last = st;
+      center.innerHTML = `<span class="now-label">Moving</span><span class="now-name">${esc(b.name)}</span><span class="now-left">${fmt(st)} – ${fmt(st + len)}</span>`;
+      dragTip(b, st, len);
+    };
+    const up = () => {
+      svg.removeEventListener('pointermove', mv); svg.removeEventListener('pointerup', up); svg.removeEventListener('pointercancel', up); clearTimeout(lp);
+      if (mode === 'block') { hideTip(); if (st !== b.start) { moveBlock(k, b, toHM(st), len); buzz(15); toast(`${b.name} now ${fmt(st)}–${fmt(st + len)}`); } renderToday(); return; }
+      if (mode === 'scrub') { lastM = null; resetT = setTimeout(reset, 5000); return; }
+      if (b && !b.free) blockSheet(k, b); else reset(); // a plain tap
+    };
+    svg.addEventListener('pointermove', mv); svg.addEventListener('pointerup', up); svg.addEventListener('pointercancel', up);
+  });
 }
 function moveBlock(k, b, hm, len) {
+  if (b.work && !b.shift) { // travel and getting ready: kept in order around the shifts
+    const plan = buildDay(k), sh = plan.shifts; let st = toMin(hm);
+    st = [st, st + 1440, st - 1440].sort((x, y) => Math.abs(x - b.start) - Math.abs(y - b.start))[0];
+    st = clampStart(plan, b, st, len);
+    D.moves[k] = D.moves[k] || {};
+    if ((b.key === 'ready' || b.key === 'go0') && sh.length) {
+      const r = plan.blocks.find(x => x.key === 'ready'), g = plan.blocks.find(x => x.key === 'go0');
+      const rl = b.key === 'ready' ? len : r ? r.end - r.start : 0, gl = b.key === 'go0' ? len : g ? g.end - g.start : 0;
+      if (b.key === 'ready') { // later: travel starts when you are ready and still arrives on time; earlier: travel moves earlier too
+        const gEnd = g ? g.end : sh[0].start, gs = st + rl;
+        D.moves[k].ready = { start: toHM(st), len: rl };
+        if (g) D.moves[k].go0 = { start: toHM(gs), len: gs + gl <= gEnd ? gl : Math.max(5, gEnd - gs) };
+      } else { // travel: getting ready stays right before it, and you arrive by the shift start
+        const gs = Math.min(st, sh[0].start - gl);
+        if (r) D.moves[k].ready = { start: toHM(gs - rl), len: rl };
+        D.moves[k].go0 = { start: toHM(gs), len: gl };
+      }
+    } else D.moves[k][b.key] = { start: toHM(st), len };
+    save(); return;
+  }
   if (b.extra) { const x = (D.extras[k] || []).find(x => x.id === b.extra); if (x) { x.start = hm; x.mins = len; } }
   else if (b.ptask) { const t = ((D.dayplan[k] || {}).tasks || []).find(t => t.id === b.ptask); if (t) { t.start = hm; if (!b.key.includes('#')) t.mins = len; } }
   else { D.moves[k] = D.moves[k] || {}; D.moves[k][b.key] = { start: hm, len, ...(b.kind === 'diet' ? { name: b.name.replace(' (on break)', '') } : {}) }; }
@@ -928,7 +1062,7 @@ function progressRing(p) {
 function tilt(el) { // gentle 3D tilt of the dial that follows your finger or mouse
   if (!el || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   const inner = el.firstElementChild;
-  el.onpointermove = e => { const r = el.getBoundingClientRect(), x = (e.clientX - r.left) / r.width - .5, y = (e.clientY - r.top) / r.height - .5; inner.style.transform = `rotateX(${(-y * 10).toFixed(2)}deg) rotateY(${(x * 10).toFixed(2)}deg)`; };
+  el.onpointermove = e => { if (e.pointerType === 'touch' || e.buttons) return; const r = el.getBoundingClientRect(), x = (e.clientX - r.left) / r.width - .5, y = (e.clientY - r.top) / r.height - .5; inner.style.transform = `rotateX(${(-y * 10).toFixed(2)}deg) rotateY(${(x * 10).toFixed(2)}deg)`; };
   el.onpointerleave = () => { inner.style.transform = ''; };
 }
 function extraSheet(k, x) {
@@ -958,12 +1092,12 @@ function blockSheet(k, b) {
   sheet(`<div class="stack"><div class="row"><span class="emo lg">${esc(b.icon)}</span><div><h2>${esc(b.name)}</h2><div class="muted">${fmt(b.start)} – ${fmt(b.end)} · ${dur(b.end - b.start)}</div></div></div>
     ${(() => { const c = D.cats.find(c => c.id === b.cat); return c && c.desc ? `<p class="muted" style="margin:0">${esc(c.desc)}</p>` : ''; })()}
     ${extra}
-    ${b.fixed ? '<p class="muted">This block comes from your shift. Change it in Work today.</p><button class="btn block" id="toShift">Change this day\'s shifts</button>' : `
+    ${b.shift ? '<p class="muted">This block comes from your shift. Change it in Work today.</p><button class="btn block" id="toShift">Change this day\'s shifts</button>' : `
     ${go ? `<button class="btn accent block" id="go">${go[0]}</button>` : ''}
     <div class="grid2"><button class="btn ghost" id="done">${d ? 'Mark not done' : 'Mark done'}</button><button class="btn ghost" id="skip">${b.skipped ? 'Bring back' : 'Skip today'}</button></div>
     <div class="grid2"><label class="field"><span>Start</span>${timeBtn('bs', toHM(b.start), 'aria-label="New start time"')}</label><label class="field"><span>Minutes</span><input type="number" id="bm" min="5" max="600" step="5" value="${b.end - b.start}"></label></div>
     ${b.moved ? '<button class="btn ghost block" id="reset">Put back where the planner had it</button>' : ''}
-    ${b.extra ? '<button class="btn danger block" id="delx">Delete this task</button>' : b.ptask ? '<button class="btn ghost block" id="chp">Change this day\'s plan</button>' : '<button class="btn ghost block" id="edit">Edit this routine for every day</button>'}`}</div>`, el => {
+    ${b.work ? '<p class="small muted" style="margin:0">Getting ready and travel stay before your shift. Moving one moves the other with it.</p>' : b.extra ? '<button class="btn danger block" id="delx">Delete this task</button>' : b.ptask ? '<button class="btn ghost block" id="chp">Change this day\'s plan</button>' : '<button class="btn ghost block" id="edit">Edit this routine for every day</button>'}`}</div>`, el => {
     const q = s => $(s, el);
     bindContact(el, () => {}); $$('[data-ct]', el).forEach(x => x.onclick = () => { contacted(x.dataset.ct); x.textContent = 'Done'; x.disabled = true; });
     q('#toShift') && (q('#toShift').onclick = () => { closeSheet(); daySheet(k, renderToday); });
@@ -972,7 +1106,7 @@ function blockSheet(k, b) {
     q('#skip') && (q('#skip').onclick = () => { D.skip[k] = D.skip[k] || {}; if (b.skipped) delete D.skip[k][b.key]; else D.skip[k][b.key] = true; save(); closeSheet(); renderToday(); });
     const apply = () => { moveBlock(k, b, q('#bs').dataset.time, Math.max(5, +q('#bm').value || 5)); closeSheet(); renderToday(); toast('Plan updated'); };
     q('#bs') && q('#bs').addEventListener('change', apply); q('#bm') && (q('#bm').onchange = apply);
-    q('#reset') && (q('#reset').onclick = () => { if (b.ptask) { const t = D.dayplan[k].tasks.find(t => t.id === b.ptask); if (t) delete t.start; } else delete D.moves[k][b.key]; save(); closeSheet(); renderToday(); });
+    q('#reset') && (q('#reset').onclick = () => { if (b.ptask) { const t = D.dayplan[k].tasks.find(t => t.id === b.ptask); if (t) delete t.start; } else { delete D.moves[k][b.key]; if (b.key === 'ready' || b.key === 'go0') { delete D.moves[k].ready; delete D.moves[k].go0; } } save(); closeSheet(); renderToday(); });
     q('#chp') && (q('#chp').onclick = () => { closeSheet(); planSheet(k); });
     q('#delx') && (q('#delx').onclick = () => { D.extras[k] = (D.extras[k] || []).filter(x => x.id !== b.extra); save(); closeSheet(); renderToday(); });
     q('#edit') && (q('#edit').onclick = () => { closeSheet(); catSheet(D.cats.find(c => c.id === b.cat)); });
@@ -1000,6 +1134,7 @@ function helpSheet() {
   sheet(`<div class="stack"><h2>How Dincharya works</h2>
     <div class="help-row"><span class="help-ico">⭕</span><div><b>The ring is your 24 hours</b><p class="small muted">Midnight is at the top. The blue-grey part is sleep, coloured parts are work and routines, and the dot is the time now. The colour key sits under the ring.</p></div></div>
     <div class="help-row"><span class="help-ico">✅</span><div><b>Tick blocks as you go</b><p class="small muted">Tap the circle on the right of a block when it's done. Tap the block itself for more options.</p></div></div>
+    <div class="help-row"><span class="help-ico">👆</span><div><b>Turn the clock and drag blocks</b><p class="small muted">Drag your finger around the clock to see what is planned at any time. Press and hold any block, on the clock or in the list, then slide it to a new time, one minute at a time. Travel and getting ready move together and always stay before your shift.</p></div></div>
     <div class="help-row"><span class="help-ico">✏️</span><div><b>Edit plan</b><p class="small muted">Move a block, make it longer or shorter, or skip it, just for that day.</p></div></div>
     <div class="help-row"><span class="help-ico">📅</span><div><b>Shifts tab</b><p class="small muted">Enter each job's shifts for the week. Everything else moves to fit around work and sleep.</p></div></div>
     <div class="help-row"><span class="help-ico">🔔</span><div><b>Alerts</b><p class="small muted">Sounds when a block starts, and a button to add your week to your phone's calendar.</p></div></div>
