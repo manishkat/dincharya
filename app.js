@@ -1046,9 +1046,12 @@ async function remindSheet() {
 
 /* ================= WEEK / SHIFTS ================= */
 function mondayOf(k) { const d = fromKey(k), wd = (d.getDay() + 6) % 7; return addDays(k, -wd); }
+let rosterJob = 'all'; // 'all' shows every job side by side; a job id shows only that job
 function renderWeek() {
   weekStart = weekStart || mondayOf(todayKey());
-  const days = Array.from({ length: 7 }, (_, i) => addDays(weekStart, i)), jobs = D.settings.jobs;
+  const allJobs = D.settings.jobs; if (rosterJob !== 'all' && !allJobs.some(j => j.id === rosterJob)) rosterJob = 'all';
+  const one = rosterJob !== 'all', jobs = one ? allJobs.filter(j => j.id === rosterJob) : allJobs, J = one ? jobs[0] : null;
+  const days = Array.from({ length: 7 }, (_, i) => addDays(weekStart, i));
   const mins = {}, count = {}; jobs.forEach(j => { mins[j.id] = 0; count[j.id] = 0; });
   const rows = days.map(k => {
     const sh = shiftsFor(k), d = fromKey(k);
@@ -1056,7 +1059,7 @@ function renderWeek() {
     const cells = jobs.map(j => {
       const mine = sh.filter(x => x.job === j.id), h = mine.reduce((a, x) => a + x.end - x.start, 0);
       return `<button class="r-cell ${mine.length ? 'on' : ''}" style="--jc:${j.color}" data-cell="${k}|${j.id}" aria-label="${esc(j.name)} on ${niceDate(k)}: ${mine.length ? mine.map(x => fmt(x.start) + ' to ' + fmt(x.end)).join(', ') : 'not working'}">
-        ${mine.length ? `${mine.map(x => `<span class="r-time">${shortT(x.start)}–${shortT(x.end)}</span>`).join('')}<span class="r-hrs">${hrs(h)}</span>` : '<span class="r-add">+</span>'}</button>`;
+        ${mine.length ? `${mine.map(x => `${one ? `<span class="r-name">${esc(x.name)}</span>` : ''}<span class="r-time">${one ? fmt(x.start) + ' – ' + fmt(x.end) : shortT(x.start) + '–' + shortT(x.end)}</span>`).join('')}<span class="r-hrs">${hrs(h)}</span>` : '<span class="r-add">+</span>'}</button>`;
     }).join('');
     return `<div class="r-row ${k === todayKey() ? 'is-today' : ''}"><button class="r-day" data-plan="${k}"><b>${DOW[d.getDay()]}</b><small>${d.getDate()} ${MON[d.getMonth()]}</small></button>${cells}</div>`;
   }).join('');
@@ -1065,14 +1068,15 @@ function renderWeek() {
   $('#main').innerHTML = topbar('Roster', `${s.getDate()} ${MON[s.getMonth()]} – ${e.getDate()} ${MON[e.getMonth()]}`) + `
   <div class="stack" style="max-width:760px">
     <div class="row between"><button class="btn ghost sm" id="pw" aria-label="Previous week">‹</button><b class="week-label">${rel === 0 ? 'This week' : rel === 1 ? 'Next week' : rel === -1 ? 'Last week' : `${s.getDate()} ${MON[s.getMonth()]}`}</b><button class="btn ghost sm" id="nw" aria-label="Next week">›</button></div>
+    ${allJobs.length > 1 ? `<div class="seg roster-filter" role="group" aria-label="Show jobs"><button data-rj="all" aria-pressed="${!one}">All</button>${allJobs.map(j => `<button data-rj="${j.id}" aria-pressed="${rosterJob === j.id}"><span class="dot" style="background:${j.color};display:inline-block;margin-right:6px"></span>${esc(j.name)}</button>`).join('')}</div>` : ''}
     <div class="job-cards" style="--cols:${jobs.length}">${jobs.map(j => `<div class="job-card" style="--jc:${j.color}"><span class="jc-name">${esc(j.name)}</span><b>${hrs(mins[j.id])}</b><span class="small muted">${count[j.id]} shift${count[j.id] === 1 ? '' : 's'}</span></div>`).join('')}
-      ${jobs.length > 1 ? `<div class="job-card total"><span class="jc-name">Total</span><b>${hrs(all)}</b><span class="small muted">this week</span></div>` : ''}</div>
+      ${!one && jobs.length > 1 ? `<div class="job-card total"><span class="jc-name">Total</span><b>${hrs(all)}</b><span class="small muted">this week</span></div>` : ''}</div>
     <div class="roster card" style="--cols:${jobs.length}">
       <div class="r-row r-head"><span></span>${jobs.map(j => `<span class="r-job" style="--jc:${j.color}">${esc(j.name)}</span>`).join('')}</div>
       ${rows}
     </div>
-    <p class="small muted" style="margin:0">Tap a box to set that job's shift. Tap a day to see its plan.</p>
-    <div class="grid2"><button class="btn ghost" id="copyLast">Copy last week</button><button class="btn ghost" id="clearWk">Clear this week</button></div>
+    <p class="small muted" style="margin:0">${one ? `Only ${esc(J.name)} is shown. Tap All to see every job side by side.` : 'Tap a box to set that job\'s shift. Tap a day to see its plan.'}</p>
+    <div class="grid2"><button class="btn ghost" id="copyLast">Copy last week${one ? ` (${esc(J.name)})` : ''}</button><button class="btn ghost" id="clearWk">Clear ${one ? esc(J.name) : 'this week'}</button></div>
     <div class="grid2"><button class="btn ghost" id="pattern">Usual week</button><button class="btn ghost" id="presets">Jobs & shift types</button></div>
   </div>`;
   bindLock($('#main'));
@@ -1080,12 +1084,16 @@ function renderWeek() {
   $('#nw').onclick = () => { weekStart = addDays(weekStart, 7); renderWeek(); };
   $$('[data-cell]').forEach(b => b.onclick = () => { const [k, j] = b.dataset.cell.split('|'); cellSheet(k, j); });
   $$('[data-plan]').forEach(b => b.onclick = () => { viewDay = b.dataset.plan === todayKey() ? null : b.dataset.plan; tab = 'today'; render(); scrollTo(0, 0); });
+  $$('[data-rj]').forEach(b => b.onclick = () => { rosterJob = b.dataset.rj; tick(); renderWeek(); });
+  const asSaved = x => ({ job: x.job, name: x.name, start: toHM(x.start), end: toHM(x.end) });
+  const keepOthers = k => one ? shiftsFor(k).filter(x => x.job !== J.id).map(asSaved) : []; // in one-job view, other jobs are left alone
+  const setDay = (k, list) => { D.overrides[k] = list.length ? { shifts: list } : { off: true }; };
   $('#copyLast').onclick = () => {
-    if (days.some(k => D.overrides[k]) && !confirm('Replace this week\'s shifts with last week\'s?')) return;
-    days.forEach((k, i) => { const src = shiftsFor(addDays(k, -7)).map(x => ({ job: x.job, name: x.name, start: toHM(x.start), end: toHM(x.end) })); D.overrides[k] = src.length ? { shifts: src } : { off: true }; });
-    save(); renderWeek(); toast('Copied last week');
+    if (days.some(k => shiftsFor(k).some(x => !one || x.job === J.id)) && !confirm(`Replace this week's ${one ? J.name + ' ' : ''}shifts with last week's?`)) return;
+    days.forEach(k => { const src = shiftsFor(addDays(k, -7)).filter(x => !one || x.job === J.id).map(asSaved); setDay(k, [...keepOthers(k), ...src]); });
+    save(); renderWeek(); toast(`Copied last week${one ? ' for ' + J.name : ''}`);
   };
-  $('#clearWk').onclick = () => { if (!confirm('Clear every shift this week?')) return; days.forEach(k => { D.overrides[k] = { off: true }; }); save(); renderWeek(); toast('Week cleared'); };
+  $('#clearWk').onclick = () => { if (!confirm(`Clear every ${one ? J.name + ' ' : ''}shift this week?`)) return; days.forEach(k => setDay(k, keepOthers(k))); save(); renderWeek(); toast(one ? `${J.name} cleared this week` : 'Week cleared'); };
   $('#pattern').onclick = patternSheet; $('#presets').onclick = jobsSheet;
 }
 function shortT(m) { m = ((Math.round(m) % 1440) + 1440) % 1440; const h = Math.floor(m / 60), mm = m % 60; return (h % 12 || 12) + (mm ? ':' + pad(mm) : '') + (h < 12 ? 'a' : 'p'); }
