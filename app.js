@@ -98,7 +98,7 @@ function defaults() {
     ],
     overrides: {}, done: {}, skip: {}, moves: {}, extras: {},
     med: [], study: { subjects: [{ id: 's1', name: 'My unit', color: '#3F74B0' }], log: [] },
-    meals: { plan: {}, water: {}, log: {} }, gym: { plan: {}, log: {}, rest: 90 },
+    meals: { plan: {}, water: {}, log: {} }, dayplan: {}, gym: { plan: {}, log: {}, rest: 90 },
     journal: {}, books: [], readLog: [], people: [],
     onboarded: false,
   };
@@ -129,7 +129,7 @@ function migrate(d) { // upgrade data saved by older versions
   for (let i = 0; i < 7; i++) { const v = s.pattern[i]; s.pattern[i] = Array.isArray(v) ? v : v ? [v] : []; }
   for (const k in d.overrides) { const o = d.overrides[k]; if (o && !o.off && !o.shifts) d.overrides[k] = { shifts: [{ job: s.jobs[0].id, name: o.name || 'Shift', start: o.start, end: o.end }] }; }
   d.cats.forEach(c => { if (c.id === 'med-pm' && c.name === 'Wind-down breathing') c.name = 'Bedtime breathing'; if (c.desc == null && ROUTINE_DESC[c.id]) c.desc = ROUTINE_DESC[c.id]; });
-  d.moves = d.moves || {}; d.extras = d.extras || {}; d.meals.log = d.meals.log || {}; d.gym = d.gym || { plan: {}, log: {}, rest: 90 };
+  d.moves = d.moves || {}; d.extras = d.extras || {}; d.meals.log = d.meals.log || {}; d.gym = d.gym || { plan: {}, log: {}, rest: 90 }; d.dayplan = d.dayplan || {};
   d.cats.forEach(c => { if (c.kind === 'custom' && /^gym/i.test(c.name)) c.kind = 'gym'; }); d.v = 3;
   return d;
 }
@@ -390,7 +390,7 @@ function dayWindow(k) {
 const CLOCKWIN = { morning: [300, 720], afternoon: [720, 1020], evening: [1020, 1320] };
 const isNightClock = t => { const c = ((t % 1440) + 1440) % 1440; return c < 360; };
 
-function buildDay(k) {
+function buildDay(k, opts = {}) {
   const s = D.settings, { W, B, sh, shifts, kind } = dayWindow(k), commute = +s.commute || 0, ready = +s.ready || 0;
   const dow = fromKey(k).getDay(), skip = D.skip[k] || {}, moves = D.moves[k] || {};
   const blocks = [], unplaced = [], notes = [];
@@ -428,7 +428,7 @@ function buildDay(k) {
   // one-off tasks the person added for this day
   for (const x of (D.extras[k] || [])) { const st = toMin(x.start) + (toMin(x.start) < W - 60 ? 1440 : 0); add({ key: 'x:' + x.id, extra: x.id, kind: 'extra', name: x.name, icon: x.icon || '📌', color: x.color || '#E07A3F', start: st, end: st + x.mins }); }
 
-  const cats = D.cats.filter(c => c.on && c.days.includes(dow));
+  const cats = D.cats.filter(c => c.on && c.days.includes(dow) && !skip[c.id]); // a task skipped for this day frees its time
   const mk = (c, start, len, i = 0, extra = {}) => ({ key: c.id + (i ? '#' + i : ''), cat: c.id, kind: c.kind, name: c.name, icon: c.icon, color: c.color, start, end: start + len, skipped: !!skip[c.id + (i ? '#' + i : '')], ...extra });
   // blocks the person moved by hand come first
   const pinned = new Set();
@@ -486,7 +486,7 @@ function buildDay(k) {
   }
   // 5. flexible routines by priority
   const flex = cats.filter(c => ['morning', 'afternoon', 'evening', 'any'].includes(c.anchor)).sort((a, b) => b.prio - a.prio);
-  for (const c of flex) {
+  const placeCat = c => {
     const parts = (c.split && c.mins > 60) ? (() => { const n = Math.ceil(c.mins / 50); const base = Math.round(c.mins / n); return Array.from({ length: n }, (_, i) => i === n - 1 ? c.mins - base * (n - 1) : base); })() : [c.mins];
     const range = c.anchor === 'any' ? [W, B] : (clockRange(c.anchor) || [W, B]);
     let placedAll = true, lastEnd = range[0];
@@ -500,7 +500,20 @@ function buildDay(k) {
     if (!placedAll) unplaced.push(c);
     const ps = blocks.filter(b => b.cat === c.id && / · part \d+$/.test(b.name)).sort((a, b) => a.start - b.start);
     ps.forEach((b, i) => { b.name = `${c.name} · part ${i + 1}`; });
-  }
+  };
+  // the person's extra tasks for this day, placed in priority order together with the daily tasks
+  const dp = opts.noPlan ? null : D.dayplan[k], unfit = [];
+  const placeTask = t => {
+    const L = PRIO[t.prio] || PRIO[2], from = dp.from != null ? Math.max(W, dp.from) : W, base = { kind: 'task', ptask: t.id, icon: t.icon || L.icon, color: L.color, prio: t.prio };
+    if (t.start) { let st = toMin(t.start); if (st < W - 60) st += 1440; add({ key: 'p:' + t.id, name: t.name, start: st, end: st + t.mins, moved: true, skipped: !!skip['p:' + t.id], ...base }); return; }
+    const n = t.mins > 60 ? Math.ceil(t.mins / 50) : 1, part = Math.round(t.mins / n), lens = Array.from({ length: n }, (_, i) => i === n - 1 ? t.mins - part * (n - 1) : part), got = [];
+    let last = from;
+    for (const len of lens) { const p = place(len, got.length ? last + 10 : from, from, B); if (p == null) break; const b = { key: 'p:' + t.id + (n > 1 ? '#' + (got.length + 1) : ''), name: t.name, start: p, end: p + len, ...base }; b.skipped = !!skip[b.key]; add(b); got.push(b); last = p + len; }
+    if (n > 1) got.sort((a, b) => a.start - b.start).forEach((b, i) => { b.name = `${t.name} · part ${i + 1}`; });
+    if (got.length < n) unfit.push(t);
+  };
+  [...flex.map(c => ({ c, lv: 4 - c.prio })), ...(dp ? dp.tasks : []).map(t => ({ t, lv: t.prio }))].sort((a, b) => a.lv - b.lv).forEach(x => x.c ? placeCat(x.c) : placeTask(x.t));
+  if (unfit.length) notes.push(`Not enough time for: ${unfit.map(t => t.name).join(', ')}. Use Move to tomorrow in your priorities.`);
   // free time
   for (const [a, b] of free) if (b - a >= 25) blocks.push({ key: 'free' + a, name: 'Free time', icon: '·', color: 'var(--hair)', start: a, end: b, free: true });
   blocks.sort((a, b) => a.start - b.start || (a.inside ? 1 : -1));
@@ -509,7 +522,7 @@ function buildDay(k) {
   for (let i = 1; i < shifts.length; i++) if (shifts[i].start < shifts[i - 1].end) notes.unshift(`${shifts[i - 1].jobName} and ${shifts[i].jobName} shifts overlap. Check the times with Change.`);
   for (const b of blocks) if ((b.moved || b.extra) && !b.skipped && shifts.some(x => b.start < x.end && b.end > x.start)) notes.push(`${b.name} is set during a shift.`);
   if (unplaced.length) notes.push(`Not enough free time for: ${[...new Set(unplaced.map(u => u.name))].join(', ')}. Shorten them, or move something with Edit plan.`);
-  return { W, B, sh, shifts, kind, blocks, notes };
+  return { W, B, sh, shifts, kind, blocks, notes, unfit, missing: [...new Set(unplaced.filter(u => u.kind !== 'diet' && u.id).map(u => u.id))] };
 }
 
 /* ================= reminders ================= */
@@ -518,6 +531,7 @@ function reminderCheck() {
   if (!U || !D || !D.settings.remindOn) return;
   const k = todayKey(), n = nowMin(), lead = +D.settings.remindLead || 0;
   if (n >= 480 && !fired.has('bd' + k)) { fired.add('bd' + k); const bd = bdaysSoon(k, 0); if (bd.length && LS.get('dc:bdseen:' + U, '') !== k) { LS.set('dc:bdseen:' + U, k); playSound(D.settings.remindSound); banner(`🎂 ${bd.map(p => p.name).join(', ')}`, 'Birthday today. Call or send a message.'); } }
+  planNudge(k, n);
   for (const kk of [addDays(k, -1), k]) {
     const off = kk === k ? 0 : -1440, plan = buildDay(kk);
     for (const b of plan.blocks) {
@@ -539,11 +553,13 @@ async function notify(b, lead) {
     }
   } catch {}
 }
-function banner(title, body) {
+function banner(title, body, onTap) {
   $$('.banner').forEach(x => x.remove());
   const el = document.createElement('div'); el.className = 'banner'; el.setAttribute('role', 'alert');
   el.innerHTML = `<span class="bn-ico">${ICON.bell}</span><div><b>${esc(title)}</b><div class="small">${esc(body)}</div></div><button aria-label="Dismiss">✕</button>`;
-  el.querySelector('button').onclick = () => el.remove(); document.body.appendChild(el); setTimeout(() => el.remove(), 15000);
+  el.querySelector('button').onclick = e => { e.stopPropagation(); el.remove(); };
+  if (onTap) { el.style.cursor = 'pointer'; el.onclick = () => { el.remove(); onTap(); }; }
+  document.body.appendChild(el); setTimeout(() => el.remove(), 15000);
 }
 setInterval(reminderCheck, 20000);
 function icsFor(days) { // calendar file with an alert on each block, so the phone reminds you even when the app is closed
@@ -851,6 +867,7 @@ function renderToday() {
     </section>
     <section class="stack">
       <div class="tiles">${tiles.map(([id, ic, l]) => `<button class="tile" data-tile="${id}"><span class="tile-ico">${ic}</span>${l}</button>`).join('')}</div>
+      ${planCard(k, plan, isToday)}
       <div class="card work-card"><div class="row between"><h3>Work ${isToday ? 'today' : 'this day'}</h3><button class="btn ghost sm" id="editShifts">Change</button></div>
         ${plan.shifts.length ? plan.shifts.map(x => `<div class="work-row"><span class="dot" style="background:${x.color}"></span><b>${esc(x.jobName)}</b><span class="muted">${esc(x.name)}</span><span class="work-time">${fmt(x.start)}–${fmt(x.end)}</span></div>`).join('') : '<p class="muted small" style="margin:6px 0 0">Day off. Tap Change to add a shift.</p>'}</div>
       <div class="card progress-card"><div class="ring">${progressRing(pct)}</div><div style="flex:1"><h3>${nd} of ${tasks.length} done</h3><div class="small muted">${pct === 100 ? 'Everything done. Nice work.' : 'Tick blocks as you go.'}</div></div>
@@ -886,6 +903,7 @@ function renderToday() {
   $('#addTask2') && ($('#addTask2').onclick = () => extraSheet(k));
   $$('[data-qlog]').forEach(x => x.onclick = e => { e.stopPropagation(); const bl = plan.blocks.find(y => y.key === x.dataset.qlog); if (bl.kind === 'gym') { tab = 'focus'; focusMode = 'gym'; gymDay = null; render(); scrollTo(0, 0); } else (bl.kind === 'diet' ? mealLogSheet : readLogSheet)(k, bl, renderToday); });
   bindContact($('#main'), renderToday);
+  bindPlanCard(k, plan);
   $$('[data-tile]').forEach(b => b.onclick = () => {
     buzz(8); const t = b.dataset.tile;
     if (t === 'meditate') { tab = 'focus'; focusMode = 'meditate'; } else if (t === 'study') { tab = 'focus'; focusMode = 'study'; } else if (t === 'gym') { tab = 'focus'; focusMode = 'gym'; gymDay = null; }
@@ -895,10 +913,11 @@ function renderToday() {
   $$('[data-mv]').forEach(b => b.onclick = async e => { e.stopPropagation(); const bl = plan.blocks.find(x => x.key === b.dataset.mv); const v = await pickTime(toHM(bl.start), `Move ${bl.name}`); if (v) { moveBlock(k, bl, v, bl.end - bl.start); renderToday(); } });
   $$('[data-len]').forEach(b => b.onclick = e => { e.stopPropagation(); const bl = plan.blocks.find(x => x.key === b.dataset.len); const len = Math.max(5, bl.end - bl.start + +b.dataset.d); moveBlock(k, bl, toHM(bl.start), len); tick(); renderToday(); });
   $$('[data-sk]').forEach(b => b.onclick = e => { e.stopPropagation(); D.skip[k] = D.skip[k] || {}; if (D.skip[k][b.dataset.sk]) delete D.skip[k][b.dataset.sk]; else D.skip[k][b.dataset.sk] = true; save(); renderToday(); });
-  $$('[data-rs]').forEach(b => b.onclick = e => { e.stopPropagation(); const key = b.dataset.rs; if (key.startsWith('x:')) D.extras[k] = (D.extras[k] || []).filter(x => 'x:' + x.id !== key); else if (D.moves[k]) delete D.moves[k][key]; save(); renderToday(); });
+  $$('[data-rs]').forEach(b => b.onclick = e => { e.stopPropagation(); const key = b.dataset.rs; if (key.startsWith('x:')) D.extras[k] = (D.extras[k] || []).filter(x => 'x:' + x.id !== key); else if (key.startsWith('p:')) { const t = ((D.dayplan[k] || {}).tasks || []).find(t => key.startsWith('p:' + t.id)); if (t) delete t.start; } else if (D.moves[k]) delete D.moves[k][key]; save(); renderToday(); });
 }
 function moveBlock(k, b, hm, len) {
   if (b.extra) { const x = (D.extras[k] || []).find(x => x.id === b.extra); if (x) { x.start = hm; x.mins = len; } }
+  else if (b.ptask) { const t = ((D.dayplan[k] || {}).tasks || []).find(t => t.id === b.ptask); if (t) { t.start = hm; if (!b.key.includes('#')) t.mins = len; } }
   else { D.moves[k] = D.moves[k] || {}; D.moves[k][b.key] = { start: hm, len, ...(b.kind === 'diet' ? { name: b.name.replace(' (on break)', '') } : {}) }; }
   save();
 }
@@ -944,7 +963,7 @@ function blockSheet(k, b) {
     <div class="grid2"><button class="btn ghost" id="done">${d ? 'Mark not done' : 'Mark done'}</button><button class="btn ghost" id="skip">${b.skipped ? 'Bring back' : 'Skip today'}</button></div>
     <div class="grid2"><label class="field"><span>Start</span>${timeBtn('bs', toHM(b.start), 'aria-label="New start time"')}</label><label class="field"><span>Minutes</span><input type="number" id="bm" min="5" max="600" step="5" value="${b.end - b.start}"></label></div>
     ${b.moved ? '<button class="btn ghost block" id="reset">Put back where the planner had it</button>' : ''}
-    ${b.extra ? '<button class="btn danger block" id="delx">Delete this task</button>' : '<button class="btn ghost block" id="edit">Edit this routine for every day</button>'}`}</div>`, el => {
+    ${b.extra ? '<button class="btn danger block" id="delx">Delete this task</button>' : b.ptask ? '<button class="btn ghost block" id="chp">Change this day\'s plan</button>' : '<button class="btn ghost block" id="edit">Edit this routine for every day</button>'}`}</div>`, el => {
     const q = s => $(s, el);
     bindContact(el, () => {}); $$('[data-ct]', el).forEach(x => x.onclick = () => { contacted(x.dataset.ct); x.textContent = 'Done'; x.disabled = true; });
     q('#toShift') && (q('#toShift').onclick = () => { closeSheet(); daySheet(k, renderToday); });
@@ -953,7 +972,8 @@ function blockSheet(k, b) {
     q('#skip') && (q('#skip').onclick = () => { D.skip[k] = D.skip[k] || {}; if (b.skipped) delete D.skip[k][b.key]; else D.skip[k][b.key] = true; save(); closeSheet(); renderToday(); });
     const apply = () => { moveBlock(k, b, q('#bs').dataset.time, Math.max(5, +q('#bm').value || 5)); closeSheet(); renderToday(); toast('Plan updated'); };
     q('#bs') && q('#bs').addEventListener('change', apply); q('#bm') && (q('#bm').onchange = apply);
-    q('#reset') && (q('#reset').onclick = () => { delete D.moves[k][b.key]; save(); closeSheet(); renderToday(); });
+    q('#reset') && (q('#reset').onclick = () => { if (b.ptask) { const t = D.dayplan[k].tasks.find(t => t.id === b.ptask); if (t) delete t.start; } else delete D.moves[k][b.key]; save(); closeSheet(); renderToday(); });
+    q('#chp') && (q('#chp').onclick = () => { closeSheet(); planSheet(k); });
     q('#delx') && (q('#delx').onclick = () => { D.extras[k] = (D.extras[k] || []).filter(x => x.id !== b.extra); save(); closeSheet(); renderToday(); });
     q('#edit') && (q('#edit').onclick = () => { closeSheet(); catSheet(D.cats.find(c => c.id === b.cat)); });
   });
@@ -983,6 +1003,7 @@ function helpSheet() {
     <div class="help-row"><span class="help-ico">✏️</span><div><b>Edit plan</b><p class="small muted">Move a block, make it longer or shorter, or skip it, just for that day.</p></div></div>
     <div class="help-row"><span class="help-ico">📅</span><div><b>Shifts tab</b><p class="small muted">Enter each job's shifts for the week. Everything else moves to fit around work and sleep.</p></div></div>
     <div class="help-row"><span class="help-ico">🔔</span><div><b>Alerts</b><p class="small muted">Sounds when a block starts, and a button to add your week to your phone's calendar.</p></div></div>
+    <div class="help-row"><span class="help-ico">🗒️</span><div><b>Plan your day</b><p class="small muted">Today shows your priorities: 1 red Must do, 2 orange Should do, 3 blue Nice to do. Tap Plan to add extra tasks or skip some for that day. After 6 pm you can plan tomorrow.</p></div></div>
     <div class="help-row"><span class="help-ico">🏋️</span><div><b>Gym</b><p class="small muted">Focus → Gym. Pick a plan, tick each set and a rest timer starts. Last time's weights show as hints.</p></div></div>
     <div class="help-row"><span class="help-ico">🍲</span><div><b>Log right from Today</b><p class="small muted">Meal and reading blocks have a Log button, so you don't need to leave the home screen.</p></div></div>
     <div class="help-row"><span class="help-ico">➕</span><div><b>Add routines</b><p class="small muted">You → Routine → Add daily tasks. Tap to pick from about 50 everyday tasks, then set each one's priority. Work, travel and meals go in first, and your tasks fill the free time, must-dos first.</p></div></div>
@@ -1626,6 +1647,116 @@ function readLogSheet(k, b, after) {
     };
     draw();
   });
+}
+
+/* ================= PLAN YOUR DAY: priorities, extra tasks, skip for a day ================= */
+const PRIO = { 1: { name: 'Must do', color: '#D64545', icon: '🔴' }, 2: { name: 'Should do', color: '#E8A33D', icon: '🟠' }, 3: { name: 'Nice to do', color: '#3F86D6', icon: '🔵' } }; // level 1 = most important
+const PLAN_LENS = [15, 30, 45, 60, 90, 120, 180, 240];
+function prioItems(k, plan) { // one row per task for the day, most important first
+  const map = new Map(), dn = D.done[k] || {}, dp = D.dayplan[k];
+  for (const b of plan.blocks) {
+    if (b.free || b.fixed || b.kind === 'diet' || b.skipped) continue;
+    const id = b.ptask ? 'p:' + b.ptask : b.cat ? 'c:' + b.cat : b.extra ? 'x:' + b.extra : null; if (!id) continue;
+    const c = b.cat && D.cats.find(c => c.id === b.cat), t = b.ptask && dp && dp.tasks.find(t => t.id === b.ptask);
+    if (!map.has(id)) map.set(id, { id, name: t ? t.name : c ? c.name : b.name, lv: t ? t.prio : c ? 4 - c.prio : 2, blocks: [], mins: 0 });
+    const it = map.get(id); it.blocks.push(b); it.mins += b.end - b.start;
+  }
+  const items = [...map.values()].map(it => ({ ...it, start: Math.min(...it.blocks.map(b => b.start)), done: it.blocks.every(b => dn[b.key]) }));
+  const out = (plan.unfit || []).map(t => ({ id: 'p:' + t.id, task: t.id, name: t.name, lv: t.prio, mins: t.mins, out: true }))
+    .concat((plan.missing || []).map(cid => { const c = D.cats.find(c => c.id === cid); return c && { id: 'c:' + cid, name: c.name, lv: 4 - c.prio, mins: c.mins, out: true }; }).filter(Boolean));
+  return items.concat(out.filter(o => !map.has(o.id))).sort((a, b) => a.lv - b.lv || (a.out ? 1 : 0) - (b.out ? 1 : 0) || (a.start || 0) - (b.start || 0));
+}
+function planCard(k, plan, isToday) {
+  const dp = D.dayplan[k], items = prioItems(k, plan), inPlan = items.filter(i => !i.out), nd = inPlan.filter(i => i.done).length, tk = addDays(todayKey(), 1), evening = new Date().getHours() >= 18;
+  const tom = isToday && evening ? `<button class="btn ${D.dayplan[tk] ? 'ghost' : 'accent'} sm" data-plan="${tk}">🌙 ${D.dayplan[tk] ? "Change tomorrow's plan" : 'Plan tomorrow'}</button>` : '';
+  return `<div class="card plan-card stack"><div class="row between"><div><h3>${isToday ? "Today's priorities" : 'Priorities'}</h3><div class="small muted">${nd} of ${inPlan.length} done</div></div><button class="btn ${dp ? 'ghost' : 'accent'} sm" data-plan="${k}">${dp ? 'Change plan' : '🗒️ Plan ' + (isToday ? 'your day' : 'this day')}</button></div>
+    ${dp ? '' : `<p class="small muted" style="margin:0">Your daily tasks are already fitted around ${plan.shifts.length ? 'your shifts' : 'the day'}. Tap Plan to add extra tasks, skip some, or change what comes first.</p>`}
+    <div class="prio-key small">${[1, 2, 3].map(p => `<span><i style="background:${PRIO[p].color}">${p}</i>${PRIO[p].name}</span>`).join('')}</div>
+    <ol class="plist">${items.map(it => `<li class="prow ${it.done ? 'is-done' : ''} ${it.out ? 'is-out' : ''}" style="--c:${PRIO[it.lv].color}"><span class="pnum sm" aria-label="Priority ${it.lv}, ${PRIO[it.lv].name}">${it.lv}</span><div class="ptxt"><b>${esc(it.name)}</b><span class="small muted">${it.out ? `Doesn't fit · ${dur(it.mins)}` : `${fmt(it.start)} · ${dur(it.mins)}${it.blocks.length > 1 ? ` in ${it.blocks.length} parts` : ''}`}</span></div>${it.out ? (it.task ? `<button class="mini wide" data-pmove="${it.task}">Move to tomorrow</button>` : '<span class="small muted">Not today</span>') : `<button class="check" role="checkbox" aria-checked="${it.done}" data-pdone="${it.id}" aria-label="Mark ${esc(it.name)} done" style="--c:${PRIO[it.lv].color}">${ICON.check}</button>`}</li>`).join('') || '<li class="empty">Nothing planned. Tap Plan to add tasks.</li>'}</ol>
+    ${tom ? `<div class="row">${tom}</div>` : ''}</div>`;
+}
+function bindPlanCard(k, plan) {
+  $$('[data-plan]').forEach(b => b.onclick = () => planSheet(b.dataset.plan));
+  $$('[data-pdone]').forEach(b => b.onclick = () => {
+    const it = prioItems(k, plan).find(i => i.id === b.dataset.pdone); if (!it) return;
+    const dn = (D.done[k] = D.done[k] || {});
+    it.blocks.forEach(x => { if (it.done) delete dn[x.key]; else dn[x.key] = true; }); if (!it.done) { buzz(12); tick(); } save(); renderToday();
+  });
+  $$('[data-pmove]').forEach(b => b.onclick = () => taskToTomorrow(k, b.dataset.pmove));
+}
+function taskToTomorrow(k, id) {
+  const dp = D.dayplan[k], t = dp && dp.tasks.find(t => t.id === id); if (!t) return;
+  dp.tasks = dp.tasks.filter(x => x !== t); const nk = addDays(k, 1);
+  D.dayplan[nk] = D.dayplan[nk] || { tasks: [], at: Date.now(), from: null };
+  D.dayplan[nk].tasks.push({ id: uid(), name: t.name, icon: t.icon, mins: t.mins, prio: t.prio });
+  save(); toast(`${t.name} moved to ${niceDate(nk)}`); renderToday();
+}
+function planSheet(k) {
+  const isT = k === todayKey(), old = D.dayplan[k], dow = fromKey(k).getDay(), base = buildDay(k, { noPlan: true });
+  const from = isT ? Math.max(base.W, Math.ceil(nowMin() / 5) * 5 + 10) : base.W;
+  const busy = base.blocks.filter(b => (b.fixed || (b.kind === 'diet' && !b.inside)) && b.end > from).reduce((a, b) => a + b.end - Math.max(b.start, from), 0);
+  const avail = Math.max(0, base.B - from - busy);
+  let tasks = old ? old.tasks.map(t => ({ ...t })) : [];
+  const skip = { ...(D.skip[k] || {}) };
+  const daily = D.cats.filter(c => c.on && c.days.includes(dow) && c.kind !== 'diet').sort((a, b) => b.prio - a.prio);
+  const dailyLeft = c => { if (!isT) return c.mins; const bl = base.blocks.filter(b => b.cat === c.id); return bl.length ? bl.filter(b => b.start >= from).reduce((a, b) => a + b.end - b.start, 0) : c.mins; };
+  const carry = (() => { const yk = addDays(k, -1), yp = D.dayplan[yk]; if (!yp || !yp.tasks.length) return []; const pl = buildDay(yk), it = prioItems(yk, pl); return yp.tasks.filter(t => { const x = it.find(i => i.id === 'p:' + t.id); return !x || x.out || !x.done; }); })();
+  const tv = x => x.travel != null && x.travel !== '' ? +x.travel : +D.settings.commute || 0;
+  sheet(`<div class="stack" data-nofocus><h2>${isT ? 'Plan your day' : 'Plan ' + niceDate(k)}</h2>
+    <div class="plan-sum"><div class="small">${base.shifts.length ? base.shifts.map(x => `<div><span class="dot" style="background:${x.color};display:inline-block;margin-right:6px"></span><b>${esc(x.jobName)}</b> ${fmt(x.start)}–${fmt(x.end)}${tv(x) ? ` <span class="muted">· ${tv(x)} min travel each way</span>` : ''}</div>`).join('') : '<b>Day off</b>'}</div>
+      <div class="fitbar"><i id="fitI"></i></div><div class="small" id="fitT"></div></div>
+    <div><h3>Every-day tasks</h3><p class="small muted" style="margin:2px 0 0">Tap one to skip it just for this day.</p></div><div id="pdaily" class="stack"></div>
+    <div><h3>Extra tasks for this day</h3><p class="small muted" style="margin:2px 0 0">Tap the number to change priority and the time to change length.</p></div>
+    <ol class="plist edit" id="ptl"></ol>
+    <div class="grid2"><button class="btn ghost" id="ppick">＋ Pick from list</button><button class="btn ghost" id="ptype">Type a task</button></div>
+    <div class="row" id="ptypeRow" hidden><input type="text" id="pnew" maxlength="50" placeholder="What do you need to do?" style="flex:1" aria-label="New task" enterkeyhint="done"><button class="btn ghost sm" id="padd">Add</button></div>
+    ${carry.length ? `<button class="btn ghost block" id="pcarry">Bring over ${carry.length} unfinished from ${niceDate(addDays(k, -1))}</button>` : ''}
+    <button class="btn accent block" id="pok">Make my plan</button>
+    ${old ? '<button class="btn ghost block" id="pclr">Clear extra tasks and skips</button>' : ''}</div>`, el => {
+    const draw = () => {
+      $('#pdaily', el).innerHTML = daily.map(c => { const lv = 4 - c.prio, off = !!skip[c.id]; return `<button class="dt-row" data-dk="${c.id}" aria-pressed="${!off}" style="--c:${PRIO[lv].color}"><span class="pnum sm">${lv}</span><span class="dt-name">${c.icon} ${esc(c.name)}</span><span class="small muted">${dur(c.mins)}</span><span class="dt-state">${off ? 'Skip' : 'On'}</span></button>`; }).join('') || '<p class="muted small" style="margin:0">No daily tasks yet. Add them in You → Routine.</p>';
+      $('#ptl', el).innerHTML = tasks.map((t, i) => `<li class="prow" style="--c:${PRIO[t.prio].color}"><button class="pnum" data-pp="${i}" aria-label="Priority ${t.prio}, ${PRIO[t.prio].name}. Tap to change">${t.prio}</button><div class="ptxt"><b>${t.icon ? t.icon + ' ' : ''}${esc(t.name)}</b><span class="small muted">${PRIO[t.prio].name}</span></div><button class="mini wide plen" data-pl="${i}" aria-label="Length ${dur(t.mins)}. Tap to change">${dur(t.mins)}</button><button class="mini" data-px="${i}" aria-label="Remove ${esc(t.name)}">✕</button></li>`).join('') || '<li class="empty">None yet.</li>';
+      const need = daily.filter(c => !skip[c.id]).reduce((a, c) => a + dailyLeft(c), 0) + tasks.reduce((a, t) => a + t.mins, 0), over = need > avail;
+      $('#fitI', el).style.width = Math.min(100, avail ? need / avail * 100 : 100) + '%'; $('#fitI', el).classList.toggle('over', over);
+      $('#fitT', el).textContent = `${dur(need)} of tasks · ${dur(avail)} free after work, travel and meals${isT ? ', from now' : ''}.` + (over ? ' Too much: the lowest priorities will not fit.' : '');
+      $$('[data-dk]', el).forEach(b => b.onclick = () => { const id = b.dataset.dk; if (skip[id]) delete skip[id]; else skip[id] = true; tick(); draw(); });
+      $$('[data-pp]', el).forEach(b => b.onclick = () => { const t = tasks[+b.dataset.pp]; t.prio = t.prio % 3 + 1; tick(); draw(); });
+      $$('[data-pl]', el).forEach(b => b.onclick = () => { const t = tasks[+b.dataset.pl], i = PLAN_LENS.findIndex(v => v >= t.mins); t.mins = PLAN_LENS[(i + (PLAN_LENS[i] === t.mins ? 1 : 0)) % PLAN_LENS.length]; tick(); draw(); });
+      $$('[data-px]', el).forEach(b => b.onclick = () => { tasks.splice(+b.dataset.px, 1); draw(); });
+    };
+    const add = (name, mins = 60, prio = 2, icon = '') => { name = name.trim(); if (!name) return; tasks.push({ id: uid(), name, icon, mins, prio }); tick(); draw(); };
+    $('#ppick', el).onclick = () => sheet(`<div class="stack" data-nofocus><h2>Pick tasks</h2><p class="muted small" style="margin:0">Tap to add to ${isT ? 'today' : niceDate(k)}. Tap again to remove.</p>
+      <div class="lib-jump">${ROUTINE_LIB.map(([g], gi) => `<button class="chip" data-jump="${gi}">${g}</button>`).join('')}</div>
+      ${ROUTINE_LIB.map(([g, items], gi) => `<div class="lib-group" id="pg${gi}"><h3>${g}</h3>${items.map(([n, ic, col, mins, anc, kind, desc, pr], i) => `<button class="lib-row lib-pick" style="--c:${PRIO[4 - pr].color}" data-pk="${gi}.${i}" aria-pressed="${tasks.some(t => t.name === n)}"><span class="lib-ico">${ic}</span><span class="lib-txt"><b>${esc(n)}</b><span class="small muted">${dur(mins)} · <span class="lvl-dot" style="background:${PRIO[4 - pr].color}"></span>${PRIO[4 - pr].name}</span></span><span class="lib-tick" aria-hidden="true">${ICON.check}</span></button>`).join('')}</div>`).join('')}
+      <button class="btn accent block" id="pkDone">Done</button></div>`, el2 => {
+      $$('[data-jump]', el2).forEach(b => b.onclick = () => $('#pg' + b.dataset.jump, el2).scrollIntoView({ behavior: 'smooth', block: 'start' }));
+      $$('[data-pk]', el2).forEach(b => b.onclick = () => {
+        const [gi, i] = b.dataset.pk.split('.').map(Number), [n, ic, , mins, , , , pr] = ROUTINE_LIB[gi][1][i];
+        if (tasks.some(t => t.name === n)) { tasks = tasks.filter(t => t.name !== n); b.setAttribute('aria-pressed', 'false'); tick(); draw(); }
+        else { add(n, mins, 4 - pr, ic); b.setAttribute('aria-pressed', 'true'); buzz(8); }
+      });
+      $('#pkDone', el2).onclick = () => closeOne(el2.parentElement);
+    }, null, true);
+    $('#ptype', el).onclick = () => { $('#ptypeRow', el).hidden = false; $('#pnew', el).focus(); };
+    $('#padd', el).onclick = () => { add($('#pnew', el).value); $('#pnew', el).value = ''; $('#pnew', el).focus(); };
+    $('#pnew', el).onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); $('#padd', el).click(); } };
+    $('#pcarry', el) && ($('#pcarry', el).onclick = e => { carry.forEach(t => tasks.push({ id: uid(), name: t.name, icon: t.icon, mins: t.mins, prio: t.prio })); e.target.remove(); draw(); toast('Brought over'); });
+    $('#pclr', el) && ($('#pclr', el).onclick = () => { if (!confirm("Clear this day's extra tasks and skips?")) return; delete D.dayplan[k]; for (const c of daily) if (D.skip[k]) delete D.skip[k][c.id]; save(); closeSheet(); renderToday(); });
+    $('#pok', el).onclick = () => {
+      if (old && isT) { const cur = buildDay(k), dn = D.done[k] || {}; for (const t of tasks) { const bl = cur.blocks.filter(b => b.ptask === t.id); if (!t.start && bl.some(b => dn[b.key] || b.start < from)) t.start = toHM(Math.min(...bl.map(b => b.start))); } }
+      D.skip[k] = skip; D.dayplan[k] = { tasks, at: Date.now(), from: isT ? from : null }; save(); closeSheet();
+      viewDay = isT ? null : k; editMode = false; tab = 'today'; render(); scrollTo(0, 0);
+      const pl = buildDay(k), n = (pl.unfit || []).length + (pl.missing || []).length; buzz([20, 40, 20]); chime();
+      toast(n ? `Planned. ${n} ${n > 1 ? "tasks don't" : "task doesn't"} fit` : (isT ? 'Your day is planned' : `${niceDate(k)} is planned`));
+    };
+    draw();
+  });
+}
+function planNudge(k, n) { // morning and evening reminders to plan
+  if (D.settings.planNudge === false) return;
+  const seen = LS.get('dc:plnudge:' + U, ''), W0 = dayWindow(k).W, tk = addDays(k, 1);
+  if (!D.dayplan[k] && n >= W0 + 15 && n < W0 + 240 && seen !== 'am' + k) { LS.set('dc:plnudge:' + U, 'am' + k); playSound(D.settings.remindSound); banner('🗒️ Plan your day', "Check today's priorities and add anything extra. Tap to plan.", () => planSheet(k)); }
+  else if (!D.dayplan[tk] && n >= 1200 && n < 1380 && seen !== 'pm' + k) { LS.set('dc:plnudge:' + U, 'pm' + k); playSound(D.settings.remindSound); banner('🌙 Plan tomorrow', "See tomorrow's shifts and set your priorities. Tap to plan.", () => planSheet(tk)); }
 }
 
 /* ================= JOURNAL ================= */
