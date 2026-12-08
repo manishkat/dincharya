@@ -1,6 +1,6 @@
 // Offline support: keeps the app shell cached so Dincharya opens without internet.
-const CACHE = 'dincharya-v16';
-const SHELL = ['./', 'index.html', 'app.js', 'manifest.webmanifest', 'icon.svg'];
+const CACHE = 'dincharya-v17';
+const SHELL = ['./', 'index.html', 'app.js', 'i18n.js', 'manifest.webmanifest', 'icon.svg'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL))); self.skipWaiting(); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k))))); self.clients.claim(); });
 self.addEventListener('fetch', e => {

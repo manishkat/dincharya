@@ -627,11 +627,21 @@ input,select,textarea{font-size:16px}
 .ptime:hover{color:inherit;border-style:solid}
 .when-seg button{flex:1}
 
+/* s9: languages */
+.lang-pick{display:flex;align-items:center;gap:8px}
+.lang-pick select{flex:1;font-size:16px}
+.auth .lang-pick{max-width:220px;margin:0 0 4px auto}
+[dir=rtl] .dialwrap,[dir=rtl] .dg-bar,[dir=rtl] .dg-ticks,[dir=rtl] .iwheels{direction:ltr}
+[dir=rtl] .tblock,[dir=rtl] .line-row,[dir=rtl] .prow{text-align:right}
+:lang(ne),:lang(hi),:lang(bn),:lang(pa){line-height:1.5}
+[dir=rtl] .wsteps li+li::before{left:auto;right:15px}
+
 </style>
 </head>
 <body>
 <div id="app" aria-live="polite"></div>
 <noscript>Dincharya needs JavaScript to run.</noscript>
+<script src="i18n.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

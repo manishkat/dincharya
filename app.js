@@ -11,8 +11,72 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const uid = () => Math.random().toString(36).slice(2, 9);
 const toMin = hm => { const [h, m] = String(hm || '0:0').split(':').map(Number); return h * 60 + (m || 0); };
 const toHM = m => { m = ((Math.round(m) % 1440) + 1440) % 1440; return pad(Math.floor(m / 60)) + ':' + pad(m % 60); };
-const fmt = m => { m = ((Math.round(m) % 1440) + 1440) % 1440; let h = Math.floor(m / 60); const ap = h < 12 ? 'am' : 'pm'; h = h % 12 || 12; return h + ':' + pad(m % 60) + ' ' + ap; };
-const dur = m => { m = Math.round(m); const h = Math.floor(m / 60), r = m % 60; return h ? (r ? `${h} h ${r} min` : `${h} h`) : `${r} min`; };
+/* ================= languages ================= */
+const LANGS = window.I18N_LANGS || [['en', 'English']];
+const LANG = (() => {
+  try { const s = localStorage.getItem('dc:lang'); if (s && LANGS.some(l => l[0] === s)) return s; } catch (e) {}
+  const n = (navigator.language || 'en').toLowerCase();
+  const m = LANGS.find(([c]) => n === c || n.startsWith(c + '-') || (c === 'fil' && (n.startsWith('tl') || n.startsWith('fil'))));
+  return m ? m[0] : 'en';
+})();
+const LOC = { zh: 'zh-CN', fil: 'fil-PH', pa: 'pa-IN' }[LANG] || LANG;
+const TR = (() => {
+  if (LANG === 'en' || !window.I18N || !window.I18N[LANG]) return null;
+  const [kv, pv] = window.I18N[LANG];
+  const map = new Map(window.I18N_K.map((k, i) => [k, kv[i]]));
+  const pats = window.I18N_P.map((p, i) => [new RegExp('^' + p.replace(/[.*+?^$()|[\]\\]/g, '\\$&').replace(/\{\d\}/g, '(.+?)') + '$', 's'), pv[i], (p.match(/\{\d\}/g) || []).map(x => +x[1])]);
+  return { map, pats };
+})();
+const trCore = (t, depth = 0) => {
+  if (TR.map.has(t)) return TR.map.get(t);
+  if (depth > 3) return null;
+  for (const [re, out, ids] of TR.pats) {
+    const m = t.match(re); if (!m) continue;
+    const caps = m.slice(1).map(v => [v, trCore(v, depth + 1)]);
+    if (caps.some(([v, x]) => x == null && !/\d/.test(v) && v.split(' ').length > 3)) continue; // a whole English sentence is not a name
+    return out.replace(/\{(\d)\}/g, (_, n) => { const c = caps[ids.indexOf(+n)] || ['', null]; return c[1] ?? c[0]; });
+  }
+  const sm = t.match(/^([^\p{L}\p{N}"“(＋+]*[＋+]?\s*)(.*?)([^\p{L}\p{N}"”)]*)$/u);
+  if (sm && (sm[1] || sm[3]) && sm[2] && sm[2] !== t) { const inner = trCore(sm[2], depth + 1); if (inner != null) return sm[1] + inner + sm[3]; }
+  return null;
+};
+function trText(s) { // translate one piece of interface text; anything unknown stays as it is
+  if (!TR || !s) return s;
+  const t = s.replace(/\s+/g, ' ').trim(); if (!t || !/\p{L}/u.test(t)) return s;
+  const out = trCore(t); if (out == null) return s;
+  const lead = s.match(/^\s*/)[0], tail = s.match(/\s*$/)[0];
+  return lead + out + tail;
+}
+if (TR) {
+  const ATTRS = ['placeholder', 'aria-label', 'title'], seen = new WeakMap();
+  const skip = el => !el || el.closest('script,style,textarea,[data-notr],.wordmark');
+  const doText = n => { const v = n.nodeValue; if (seen.get(n) === v || skip(n.parentElement)) return; const o = trText(v); if (o !== v) n.nodeValue = o; seen.set(n, n.nodeValue); };
+  const doAttrs = el => { if (skip(el)) return; for (const a of ATTRS) { const v = el.getAttribute(a); if (v) { const o = trText(v); if (o !== v) el.setAttribute(a, o); } } };
+  const walk = root => {
+    if (root.nodeType === 3) return doText(root);
+    if (root.nodeType !== 1) return;
+    doAttrs(root);
+    const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+    while (w.nextNode()) { const n = w.currentNode; if (n.nodeType === 3) doText(n); else doAttrs(n); }
+  };
+  const start = () => {
+    walk(document.body);
+    new MutationObserver(ms => { for (const m of ms) { if (m.type === 'childList') m.addedNodes.forEach(walk); else if (m.type === 'characterData') doText(m.target); else if (m.type === 'attributes') doAttrs(m.target); } })
+      .observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ATTRS });
+  };
+  if (document.body) start(); else document.addEventListener('DOMContentLoaded', start);
+  const _c = window.confirm.bind(window), _a = window.alert.bind(window);
+  window.confirm = m => _c(trText(String(m))); window.alert = m => _a(trText(String(m)));
+}
+document.documentElement.lang = LANG;
+document.documentElement.dir = LANG === 'ar' ? 'rtl' : 'ltr';
+const INTL = LANG !== 'en' && (() => { try { return Intl.DateTimeFormat.supportedLocalesOf([LOC]).length > 0 && !/Monday|Mon/.test(new Intl.DateTimeFormat(LOC, { weekday: 'long', month: 'short' }).format(new Date(2024, 0, 8))); } catch (e) { return false; } })(); // some browsers lack a language's dates
+const NF = new Intl.NumberFormat(INTL ? LOC : 'en'), TF = INTL ? new Intl.DateTimeFormat(LOC, { hour: 'numeric', minute: '2-digit' }) : null;
+const langPicker = () => `<label class="lang-pick" data-notr><span aria-hidden="true">🌐</span><select id="langSel" aria-label="Language">${LANGS.map(([c, n]) => `<option value="${c}" ${c === LANG ? 'selected' : ''}>${n}</option>`).join('')}</select></label>`;
+document.addEventListener('change', e => { if (e.target && e.target.id === 'langSel') { try { localStorage.setItem('dc:lang', e.target.value); } catch (x) {} location.reload(); } });
+
+const fmt = m => { m = ((Math.round(m) % 1440) + 1440) % 1440; if (TF) return TF.format(new Date(2000, 0, 1, Math.floor(m / 60), m % 60)); let h = Math.floor(m / 60); const ap = h < 12 ? 'am' : 'pm'; h = h % 12 || 12; return h + ':' + pad(m % 60) + ' ' + (TR ? trText(ap) : ap); };
+const dur = m => { m = Math.round(m); const h = Math.floor(m / 60), r = m % 60; if (TR) { const H = trText('h'), M = trText('min'); return h ? (r ? `${NF.format(h)} ${H} ${NF.format(r)} ${M}` : `${NF.format(h)} ${H}`) : `${NF.format(r)} ${M}`; } return h ? (r ? `${h} h ${r} min` : `${h} h`) : `${r} min`; };
 const dkey = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
 const fromKey = k => { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d); };
 const addDays = (k, n) => { const d = fromKey(k); d.setDate(d.getDate() + n); return dkey(d); };
@@ -21,7 +85,8 @@ const nowMin = () => { const d = new Date(); return d.getHours() * 60 + d.getMin
 const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const DOWL = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const niceDate = k => { const d = fromKey(k); return `${DOWL[d.getDay()]} ${d.getDate()} ${MON[d.getMonth()]}`; };
+if (INTL) { const wd = (o) => Array.from({ length: 7 }, (_, i) => new Intl.DateTimeFormat(LOC, { weekday: o }).format(new Date(2024, 0, 7 + i))); DOW.splice(0, 7, ...wd('short')); DOWL.splice(0, 7, ...wd('long')); MON.splice(0, 12, ...Array.from({ length: 12 }, (_, i) => new Intl.DateTimeFormat(LOC, { month: 'short' }).format(new Date(2024, i, 15)))); }
+const niceDate = k => { const d = fromKey(k); if (INTL) return new Intl.DateTimeFormat(LOC, { weekday: 'long', day: 'numeric', month: 'short' }).format(d); return `${DOWL[d.getDay()]} ${d.getDate()} ${MON[d.getMonth()]}`; };
 const b64 = buf => btoa(String.fromCharCode(...new Uint8Array(buf)));
 const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 const rand = n => crypto.getRandomValues(new Uint8Array(n));
@@ -680,6 +745,7 @@ function renderAuth(preselect, opt = {}) {
   const draw = () => {
     const u = all[sel];
     app().innerHTML = `<div class="auth"><div class="panel stack">
+      ${langPicker()}
       <h1 class="wordmark">Dincharya<small>दिनचर्या · your day, split around your shifts</small></h1>
       ${sunriseSvg()}
       <div class="card stack">
@@ -2381,6 +2447,7 @@ function catSheet(c) {
 async function accountView() {
   const rec = users()[U], bio = await bioSupported(), rem = LS.get('dc:remember', null);
   $('#ybody').innerHTML = `
+    <div class="card stack"><h3>Language</h3>${langPicker()}<a class="small" href="https://github.com/manishkat/dincharya/issues/new?title=${encodeURIComponent('Translation (' + LANG + '): ')}" target="_blank" rel="noopener">Suggest a better word</a></div>
     <div class="card stack"><div class="row"><span class="avatar" style="--av:${avatarColor(U)}">${esc(U[0].toUpperCase())}</span><div><b>${esc(U)}</b><div class="small muted">Profile created ${new Date(rec.created).toLocaleDateString()}</div></div></div>
       <div class="note small">Your profile and plans are stored only on this device and browser. Nothing is sent to a server. Use a backup file to move to another device.</div></div>
     <div class="card stack"><h3>Signing in</h3>
